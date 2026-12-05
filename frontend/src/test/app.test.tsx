@@ -481,6 +481,10 @@ describe('Frontend Components & Role-Based UI', () => {
 
     expect(screen.getAllByText('Universal E-Ticket').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('support@eticket.com.kh')).toBeInTheDocument();
+    expect(screen.getByText('Payment Methods')).toBeInTheDocument();
+    expect(screen.getByText('We accept:')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'ABA' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'KHQR' })).toBeInTheDocument();
     expect(screen.getAllByText('E-TICKET').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Member Sign In' })).toHaveAttribute('href', '/login');
 

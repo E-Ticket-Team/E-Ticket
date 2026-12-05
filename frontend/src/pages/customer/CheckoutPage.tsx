@@ -3,13 +3,13 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronRight,
   Clock,
   CreditCard,
   Loader2,
   Printer,
   QrCode,
   RefreshCw,
-  ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import { animatePanelEnter } from '../../animations/transitions';
@@ -62,6 +62,32 @@ function splitInitialNames(fullName: string): { first: string; last: string } {
     return { first: parts[0] || '', last: '' };
   }
   return { first: parts[0], last: parts.slice(1).join(' ') };
+}
+
+function AbaKhqrMark() {
+  return (
+    <svg
+      width="48"
+      height="48"
+      viewBox="0 0 48 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className="shrink-0 rounded-xl shadow-sm"
+    >
+      <rect width="48" height="48" rx="11" fill="#055E7C" />
+      <path d="M0 32H48V37C48 43.0751 43.0751 48 37 48H11C4.92487 48 0 43.0751 0 37V32Z" fill="#E1232E" />
+      <path
+        d="M19.86 19.85H18.14L17.6 18.23H14.51L13.99 19.85H12.26L15.1 12H16.99L19.86 19.85ZM25.92 12C27.57 12 28.43 12.71 28.43 13.98C28.43 14.77 28.12 15.31 27.47 15.6C28.31 15.93 28.71 16.54 28.71 17.46C28.71 18.96 27.69 19.85 25.8 19.85H22.17V12H25.92ZM37.93 19.85H36.21L35.67 18.23H32.57L32.05 19.85H30.33L33.16 12H35.06L37.93 19.85ZM23.74 18.43H25.68C26.58 18.43 27 18.13 27 17.41C27 16.65 26.58 16.37 25.67 16.37H23.74V18.43ZM14.94 16.91H17.16L16.05 13.57L14.94 16.91ZM33 16.91H35.22L34.11 13.57L33 16.91ZM23.74 15.03H25.61C26.4 15.03 26.78 14.78 26.78 14.18C26.78 13.57 26.39 13.36 25.6 13.36H23.74V15.03Z"
+        fill="white"
+      />
+      <rect x="38.4" y="10.4" width="1.65" height="3.2" fill="#ED1C24" />
+      <path
+        d="M35.56 42.36L34.48 42.37L34.21 42.12L33.62 41.57L32.81 40.8H33.89L35.56 42.36ZM15.92 39.84L18.09 37.8H19.15L16.79 39.99L19.26 42.37H18.18L15.92 40.24V42.37H15.02V37.8H15.92V39.84ZM20.8 39.71H23.29V37.8H24.16V42.37H23.29V40.39H20.8V42.37H19.92V37.8H20.8V39.71ZM29.16 37.8C29.58 37.8 29.91 38.11 29.91 38.5V41.88L29.14 41.16V39C29.14 38.73 28.92 38.52 28.63 38.52H26.33C26.04 38.52 25.81 38.73 25.81 39V41.16C25.81 41.43 26.04 41.64 26.33 41.64H28.63L29.4 42.36H25.8C25.38 42.36 25.05 42.04 25.05 41.66V38.5C25.05 38.11 25.38 37.8 25.8 37.8H29.16ZM33.14 37.8C34.47 37.8 35.55 38.82 35.55 40.08H34.79C34.79 39.22 34.04 38.52 33.13 38.52C32.4 38.52 31.76 38.96 31.55 39.61C31.5 39.76 31.47 39.92 31.47 40.08V42.36H31.45C31.04 42.36 30.7 42.04 30.7 41.66V40.08H30.71C30.71 39.45 30.99 38.85 31.48 38.42C31.93 38.02 32.52 37.8 33.14 37.8ZM28.09 39.25C28.26 39.24 28.38 39.35 28.38 39.5V40.93H26.84C26.69 40.93 26.57 40.81 26.57 40.67V39.5C26.57 39.36 26.7 39.25 26.84 39.25H28.09Z"
+        fill="white"
+      />
+    </svg>
+  );
 }
 
 const STATE_LABELS: Record<PayWayCheckoutState, { label: string; className: string }> = {
@@ -647,29 +673,72 @@ export function CheckoutPage() {
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#53665E]">
+                    <span>Select Payment Method</span>
+                    <span className="text-[#055E7C]">We accept KHQR &amp; Cards</span>
+                  </div>
+
                   <button
                     type="button"
-                    className="btn btn-primary btn-lg"
                     disabled={busy}
                     onClick={handleStartPayWayCheckout}
+                    aria-label={`Pay with ABA PayWay (${formatCurrency(order.totalAmount)})`}
+                    className="group w-full text-left bg-white hover:bg-[#F8FBFA] border border-[#D8E3DE] hover:border-[#055E7C] rounded-2xl p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(5,46,37,0.05)] hover:shadow-[0_6px_18px_rgba(5,94,124,0.12)] transition-all flex items-center justify-between gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#055E7C] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                   >
-                    {busy ? (
-                      <Loader2 size={17} className="animate-spin" />
-                    ) : (
-                      <ShieldCheck size={17} />
-                    )}
-                    <span>
-                      {checkoutState === 'preparing'
-                        ? 'Preparing Secure Request...'
-                        : checkoutState === 'plugin-loading'
-                          ? 'Loading ABA PayWay Plugin...'
-                          : checkoutState === 'launching'
-                            ? 'Launching ABA PayWay...'
-                            : checkoutState === 'verifying'
-                              ? 'Verifying Payment Status...'
-                              : `Pay with ABA PayWay (${formatCurrency(order.totalAmount)})`}
-                    </span>
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      <AbaKhqrMark />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[15px] font-extrabold text-[#0F172A] tracking-tight">
+                            {checkoutState === 'preparing'
+                              ? 'Preparing Secure Request...'
+                              : checkoutState === 'plugin-loading'
+                                ? 'Loading ABA PayWay...'
+                                : checkoutState === 'launching'
+                                  ? 'Opening PayWay Modal...'
+                                  : checkoutState === 'verifying'
+                                    ? 'Verifying Payment...'
+                                    : 'ABA KHQR'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-[#EBF6F9] text-[#055E7C] text-[10px] font-bold uppercase tracking-wide">
+                            ABA PayWay
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#64748B] mt-0.5 leading-snug">
+                          Scan to pay with any banking app, ABA PAY, or Card
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-2">
+                      <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-[#F1F6F4] group-hover:bg-[#E6F4F7] text-xs font-bold text-[#052E25] group-hover:text-[#055E7C] tabular-nums transition-colors">
+                        {formatCurrency(order.totalAmount)}
+                      </span>
+                      {busy ? (
+                        <Loader2 size={18} className="animate-spin text-[#055E7C]" />
+                      ) : (
+                        <ChevronRight
+                          size={19}
+                          className="text-[#94A3B8] group-hover:text-[#055E7C] group-hover:translate-x-0.5 transition-all"
+                        />
+                      )}
+                    </div>
                   </button>
+
+                  <div className="flex items-center justify-between flex-wrap gap-2 px-1 pt-0.5 text-[11px] text-[#64766D]">
+                    <span>Supported by ABA PayWay:</span>
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#055E7C]">
+                        ABA PAY
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#E1232E]">
+                        KHQR
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#1E293B]">
+                        VISA / Cards
+                      </span>
+                    </div>
+                  </div>
 
                   {(checkoutState === 'pending' || activeTranId) && (
                     <div className="flex flex-wrap gap-2">
