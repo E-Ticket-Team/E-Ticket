@@ -30,8 +30,16 @@ services:
       NODE_ENV: development
       PORT: 4000
       API_PREFIX: api/v1
-      CORS_ORIGIN: "*"
+      CORS_ORIGIN: "http://localhost:5173"
+      FRONTEND_URL: "http://localhost:5173"
       DATABASE_URL: "postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@postgres:5432/${DB_NAME:-eticket}?schema=public"
+      PAYWAY_MERCHANT_ID: ${PAYWAY_MERCHANT_ID:-}
+      PAYWAY_API_KEY: ${PAYWAY_API_KEY:-}
+      PAYWAY_PURCHASE_URL: ${PAYWAY_PURCHASE_URL:-https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase}
+      PAYWAY_CHECK_TRANSACTION_URL: ${PAYWAY_CHECK_TRANSACTION_URL:-https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/check-transaction-2}
+      PAYWAY_CALLBACK_URL: ${PAYWAY_CALLBACK_URL:-}
+      PAYWAY_ENABLED_CURRENCIES: ${PAYWAY_ENABLED_CURRENCIES:-USD}
+      PAYWAY_ENABLE_PAYMENT_GATE: ${PAYWAY_ENABLE_PAYMENT_GATE:-false}
     volumes:
       - ./backend:/app
       - /app/node_modules

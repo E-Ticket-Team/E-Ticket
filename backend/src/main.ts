@@ -15,29 +15,54 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   const configService = app.get(ConfigService);
+  const nodeEnv = configService.get<string>('nodeEnv', 'development');
   const port = configService.get<number>('port', 4000);
   const corsOrigin = configService.get<string>('corsOrigin', '*');
+  const frontendUrl = configService.get<string>(
+    'frontendUrl',
+    'http://localhost:3000',
+  );
   const apiPrefix = configService.get<string>('apiPrefix', 'api/v1');
 
   app.use(
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     }),
   );
   app.use(cookieParser());
 
-  // CORS Configuration supporting HttpOnly cookie credentials
+  // Narrow CORS in production to configured React origin(s); never allow wildcard '*' in production
+  const effectiveCorsOrigin =
+    nodeEnv === 'production' && corsOrigin.trim() === '*'
+      ? frontendUrl
+      : corsOrigin;
+
+  if (nodeEnv === 'production' && corsOrigin.trim() === '*') {
+    logger.warn(
+      `Wildcard CORS_ORIGIN="*" is disabled in production; restricting CORS to FRONTEND_URL (${frontendUrl}).`,
+    );
+  }
+
   const allowedOrigins =
-    corsOrigin === '*'
+    effectiveCorsOrigin === '*'
       ? true
-      : corsOrigin.split(',').map((origin) => origin.trim());
+      : effectiveCorsOrigin
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean);
 
   app.enableCors({
     origin: allowedOrigins,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'x-guest-token',
+    ],
   });
 
   // Global Prefix (excluding /health and root / so they are available directly)

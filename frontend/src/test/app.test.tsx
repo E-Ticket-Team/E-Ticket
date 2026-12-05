@@ -20,6 +20,7 @@ import { OrganizerDashboardPage } from '../pages/organizer/OrganizerDashboardPag
 import { OrganizerTeamPage } from '../pages/organizer/OrganizerTeamPage';
 import { ScannerPage } from '../pages/ScannerPage';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
+import { CheckoutPage } from '../pages/customer/CheckoutPage';
 import { LoginPage } from '../pages/auth/LoginPage';
 import { RegisterCustomerPage } from '../pages/auth/RegisterCustomerPage';
 import { RegisterOrganizationPage } from '../pages/auth/RegisterOrganizationPage';
@@ -29,6 +30,7 @@ import { authService } from '../services/auth.service';
 import { eventsService } from '../services/events.service';
 import { ordersService } from '../services/orders.service';
 import { organizerService } from '../services/organizer.service';
+import { paymentsService } from '../services/payments.service';
 import { ticketsService } from '../services/tickets.service';
 import type {
   AdminOverviewData,
@@ -479,6 +481,10 @@ describe('Frontend Components & Role-Based UI', () => {
 
     expect(screen.getAllByText('Universal E-Ticket').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('support@eticket.com.kh')).toBeInTheDocument();
+    expect(screen.getByText('Payment Methods')).toBeInTheDocument();
+    expect(screen.getByText('We accept:')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'ABA' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'KHQR' })).toBeInTheDocument();
     expect(screen.getAllByText('E-TICKET').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Member Sign In' })).toHaveAttribute('href', '/login');
 
@@ -1150,8 +1156,573 @@ describe('Frontend Components & Role-Based UI', () => {
       );
     });
   });
+
+  it('prepares signed ABA PayWay form and waits for delayed checkout2-0.js script on explicit click', async () => {
+    const baseOrder = {
+      id: 'ord-pw-1',
+      userId: 'u-cust',
+      guestName: null,
+      guestEmail: null,
+      guestPhone: null,
+      status: 'PENDING' as const,
+      totalAmount: '25.00',
+      currency: 'USD',
+      paymentReference: null,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      paidAt: null,
+      cancelledAt: null,
+      cancellationReason: null,
+      createdAt: '2026-12-05T10:00:00Z',
+      updatedAt: '2026-12-05T10:00:00Z',
+      user: {
+        id: 'u-cust',
+        email: 'customer@eticket.com',
+        firstName: 'Sophea',
+        lastName: 'Sreng',
+        phoneNumber: '+85512345678',
+      },
+      items: [
+        {
+          id: 'item-1',
+          orderId: 'ord-pw-1',
+          ticketTypeId: 'tier-1',
+          quantity: 1,
+          unitPrice: '25.00',
+          subtotal: '25.00',
+          ticketType: {
+            id: 'tier-1',
+            eventId: 'ev-1',
+            name: 'VIP Pass',
+            description: null,
+            price: '25.00',
+            totalQuantity: 100,
+            remainingQuantity: 99,
+            createdAt: '2026-11-15T08:00:00Z',
+            updatedAt: '2026-11-15T08:00:00Z',
+            event: {
+              id: 'ev-1',
+              title: 'Cambodia Tech Expo',
+              description: 'Annual tech expo',
+              category: 'Technology',
+              venue: 'Koh Pich',
+              location: 'Phnom Penh',
+              bannerUrl: null,
+              startDate: '2026-12-15T09:00:00Z',
+              endDate: '2026-12-15T18:00:00Z',
+              status: 'PUBLISHED' as const,
+              organizerId: 'u-org',
+              createdAt: '2026-11-15T08:00:00Z',
+              updatedAt: '2026-11-15T08:00:00Z',
+            },
+          },
+        },
+      ],
+      payments: [],
+      tickets: [],
+    };
+
+    vi.spyOn(ordersService, 'getById').mockResolvedValue(baseOrder);
+    const prepareSpy = vi
+      .spyOn(paymentsService, 'preparePayWayCheckout')
+      .mockResolvedValue({
+        purchaseUrl:
+          'https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase',
+        tranId: 'PW_UI_TEST_001',
+        formFields: {
+          req_time: '20261205150000',
+          merchant_id: 'ec_test',
+          tran_id: 'PW_UI_TEST_001',
+          amount: '25.00',
+          items: 'W3sibmFtZSI6IlZJUCIsInF1YW50aXR5IjoxLCJwcmljZSI6MjV9XQ==',
+          shipping: '0.00',
+          firstname: 'Sophea',
+          lastname: 'Sreng',
+          email: 'customer@eticket.com',
+          phone: '+85512345678',
+          type: 'purchase',
+          payment_option: '',
+          return_url: '',
+          cancel_url: 'http://localhost:3000/checkout/ord-pw-1?payway_cancel=1',
+          continue_success_url:
+            'http://localhost:3000/checkout/ord-pw-1?payway_return=1',
+          return_deeplink: '',
+          currency: 'USD',
+          custom_fields: '',
+          return_params: 'ord-pw-1',
+          payout: '',
+          lifetime: '10',
+          additional_params: '',
+          google_pay_token: '',
+          skip_success_page: '1',
+          hash: 'test_hmac_digest_value',
+        },
+        payment: {
+          id: 'pay-pw-1',
+          orderId: 'ord-pw-1',
+          provider: 'PAYWAY',
+          amount: '25.00',
+          currency: 'USD',
+          status: 'PENDING',
+          idempotencyKey: 'idem-1',
+          providerReference: null,
+          tranId: 'PW_UI_TEST_001',
+          apv: null,
+          failureReason: null,
+          paidAt: null,
+          createdAt: '2026-12-05T10:00:00Z',
+        },
+        order: baseOrder,
+      });
+
+    delete window.AbaPayway;
+    const abaDesktopContainer = document.createElement('div');
+    abaDesktopContainer.id = 'aba-checkout';
+    abaDesktopContainer.innerHTML = '<span>stale modal markup</span>';
+    document.body.appendChild(abaDesktopContainer);
+
+    const checkoutMock = vi.fn();
+
+    render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleCustomer, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/checkout/ord-pw-1']}>
+            <Routes>
+              <Route path="/checkout/:orderId" element={<CheckoutPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Order Summary')).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Cambodia Tech Expo/)).toBeInTheDocument();
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Issued Digital QR Passes/)).not.toBeInTheDocument();
+
+    const delayedAttach = window.setTimeout(() => {
+      window.AbaPayway = { checkout: checkoutMock };
+    }, 120);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /pay with aba payway/i }),
+    );
+
+    await waitFor(() => {
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+    });
+
+    await waitFor(() => {
+      expect(checkoutMock).toHaveBeenCalledTimes(1);
+    });
+    window.clearTimeout(delayedAttach);
+
+    const scriptEl = document.querySelector<HTMLScriptElement>(
+      'script[data-payway-checkout="true"]',
+    );
+    expect(scriptEl?.src).toBe(
+      'https://checkout.payway.com.kh/plugins/checkout2-0.js',
+    );
+
+    const form = document.getElementById('aba_merchant_request') as HTMLFormElement | null;
+    expect(form).not.toBeNull();
+    expect(form?.getAttribute('target')).toBe('aba_webservice');
+    expect(form?.getAttribute('method')).toBe('POST');
+    expect(form?.getAttribute('action')).toBe(
+      'https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase',
+    );
+    expect(
+      form?.querySelector<HTMLInputElement>('input[name="payment_option"]')?.value,
+    ).toBe('');
+    expect(form?.querySelector('input[name="api_key"]')).toBeNull();
+    // Preserves PayWay's #aba-checkout root element while clearing stale modal content
+    const preservedAbaRoot = document.getElementById('aba-checkout');
+    expect(preservedAbaRoot).not.toBeNull();
+    expect(preservedAbaRoot?.innerHTML).toBe('');
+  });
+
+  it('verifies ?payway_return=1 and ?payway_cancel=1 server-side without auto-relaunching PayWay modal', async () => {
+    const checkoutMock = vi.fn();
+    window.AbaPayway = { checkout: checkoutMock };
+
+    const pendingOrder = {
+      id: 'ord-pw-ret',
+      userId: 'u-cust',
+      guestName: null,
+      guestEmail: null,
+      guestPhone: null,
+      status: 'PENDING' as const,
+      totalAmount: '50.00',
+      currency: 'USD',
+      paymentReference: null,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      paidAt: null,
+      cancelledAt: null,
+      cancellationReason: null,
+      createdAt: '2026-12-05T10:00:00Z',
+      updatedAt: '2026-12-05T10:00:00Z',
+      items: [],
+      payments: [
+        {
+          id: 'pay-ret-1',
+          orderId: 'ord-pw-ret',
+          provider: 'PAYWAY' as const,
+          amount: '50.00',
+          currency: 'USD',
+          status: 'PENDING' as const,
+          idempotencyKey: 'idem-ret-1',
+          providerReference: null,
+          tranId: 'PW_RET_001',
+          failureReason: null,
+          paidAt: null,
+          createdAt: '2026-12-05T10:00:00Z',
+        },
+      ],
+      tickets: [],
+    };
+
+    const paidOrder = {
+      ...pendingOrder,
+      status: 'PAID' as const,
+      paymentReference: 'PW_RET_001',
+      paidAt: '2026-12-05T10:05:00Z',
+      payments: [
+        {
+          id: 'pay-ret-1',
+          orderId: 'ord-pw-ret',
+          provider: 'PAYWAY' as const,
+          amount: '50.00',
+          currency: 'USD',
+          status: 'SUCCEEDED' as const,
+          idempotencyKey: 'idem-ret-1',
+          providerReference: 'PW_RET_001',
+          tranId: 'PW_RET_001',
+          apv: '753786',
+          failureReason: null,
+          paidAt: '2026-12-05T10:05:00Z',
+          createdAt: '2026-12-05T10:00:00Z',
+        },
+      ],
+      tickets: [
+        {
+          id: 'tk-pw-1',
+          orderId: 'ord-pw-ret',
+          ticketTypeId: 'tier-1',
+          ticketCode: 'ETK-PW01',
+          qrPayload: 'ETK1.signed.payload',
+          status: 'VALID' as const,
+          usedAt: null,
+          createdAt: '2026-12-05T10:05:00Z',
+          updatedAt: '2026-12-05T10:05:00Z',
+          ticketType: {
+            id: 'tier-1',
+            eventId: 'ev-1',
+            name: 'VIP Pass',
+            description: null,
+            price: '50.00',
+            totalQuantity: 100,
+            remainingQuantity: 99,
+            createdAt: '2026-11-15T08:00:00Z',
+            updatedAt: '2026-11-15T08:00:00Z',
+            event: {
+              id: 'ev-1',
+              title: 'Phnom Penh Summit',
+              description: 'Summit',
+              category: 'Technology',
+              venue: 'Koh Pich',
+              location: 'Phnom Penh',
+              bannerUrl: null,
+              startDate: '2026-12-15T09:00:00Z',
+              endDate: '2026-12-15T18:00:00Z',
+              status: 'PUBLISHED' as const,
+              organizerId: 'u-org',
+              createdAt: '2026-11-15T08:00:00Z',
+              updatedAt: '2026-11-15T08:00:00Z',
+            },
+          },
+        },
+      ],
+    };
+
+    vi.spyOn(ordersService, 'getById').mockResolvedValue(pendingOrder);
+    const verifySpy = vi
+      .spyOn(paymentsService, 'verifyPayWayPayment')
+      .mockResolvedValueOnce({
+        idempotentReplay: false,
+        verificationStatus: 'APPROVED',
+        message: 'ABA PayWay payment approved and QR passes issued.',
+        payment: paidOrder.payments[0],
+        order: paidOrder,
+      });
+
+    const { unmount } = render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleCustomer, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/checkout/ord-pw-ret?payway_return=1&tran_id=PW_RET_001']}>
+            <Routes>
+              <Route path="/checkout/:orderId" element={<CheckoutPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(verifySpy).toHaveBeenCalledWith(
+        { orderId: 'ord-pw-ret', tranId: 'PW_RET_001' },
+        null,
+      );
+    });
+    expect(screen.getByText(/Payment Verified & Tickets Issued/i)).toBeInTheDocument();
+    expect(screen.getByText('753786')).toBeInTheDocument();
+    expect(screen.getByText(/Issued Digital QR Passes \(1\)/)).toBeInTheDocument();
+    expect(checkoutMock).not.toHaveBeenCalled();
+    unmount();
+
+    verifySpy.mockResolvedValueOnce({
+      idempotentReplay: false,
+      verificationStatus: 'DECLINED',
+      message: 'Payment was declined by ABA PayWay / card issuer.',
+      payment: pendingOrder.payments[0],
+      order: pendingOrder,
+    });
+
+    const declinedView = render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleCustomer, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/checkout/ord-pw-ret?payway_return=1&tran_id=PW_RET_001']}>
+            <Routes>
+              <Route path="/checkout/:orderId" element={<CheckoutPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Payment Declined')).toBeInTheDocument();
+    });
+    expect(checkoutMock).not.toHaveBeenCalled();
+    declinedView.unmount();
+
+    verifySpy.mockResolvedValueOnce({
+      idempotentReplay: false,
+      verificationStatus: 'CANCELLED',
+      message: 'Payment was cancelled in ABA PayWay checkout.',
+      payment: pendingOrder.payments[0],
+      order: pendingOrder,
+    });
+
+    render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleCustomer, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/checkout/ord-pw-ret?payway_cancel=1&tran_id=PW_RET_001']}>
+            <Routes>
+              <Route path="/checkout/:orderId" element={<CheckoutPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Checkout Cancelled')).toBeInTheDocument();
+    });
+    expect(checkoutMock).not.toHaveBeenCalled();
+  });
+
+  it('displays PayWay tranId, APV badge, and Sync Status action on AdminDashboardPage Orders Monitor', async () => {
+    const sampleAdmin: UserProfile = {
+      ...sampleCustomer,
+      id: 'u-admin-1',
+      email: 'admin@eticket.com',
+      role: 'ADMIN',
+    };
+
+    const overviewData: AdminOverviewData = {
+      users: { total: 10, byRole: { ADMIN: 1, ORGANIZER: 2, SCANNER: 2, CUSTOMER: 5 } },
+      events: { total: 3, published: 2, draft: 1, cancelled: 0, completed: 0 },
+      orders: {
+        total: 2,
+        paid: 1,
+        pending: 1,
+        cancelled: 0,
+        grossVolume: '50.00',
+        netVolume: '50.00',
+      },
+      tickets: { totalIssued: 2, checkedIn: 0, valid: 2, cancelled: 0 },
+    };
+
+    vi.spyOn(adminService, 'getOverview').mockResolvedValue(overviewData);
+    vi.spyOn(eventsService, 'list').mockResolvedValue({
+      items: [],
+      meta: { total: 0, page: 1, limit: 12, totalPages: 1 },
+    });
+    vi.spyOn(adminService, 'listUsers').mockResolvedValue({
+      items: [],
+      meta: { total: 0, page: 1, limit: 15, totalPages: 1 },
+    });
+    vi.spyOn(adminService, 'listTickets').mockResolvedValue({
+      items: [],
+      meta: { total: 0, page: 1, limit: 15, totalPages: 1 },
+    });
+    vi.spyOn(adminService, 'listOrders').mockResolvedValue({
+      items: [
+        {
+          id: 'ord-adm-1',
+          userId: 'u-cust',
+          guestName: null,
+          guestEmail: null,
+          guestPhone: null,
+          status: 'PENDING',
+          totalAmount: '25.00',
+          currency: 'USD',
+          paymentReference: null,
+          expiresAt: '2026-12-05T11:00:00Z',
+          paidAt: null,
+          cancelledAt: null,
+          cancellationReason: null,
+          createdAt: '2026-12-05T10:45:00Z',
+          updatedAt: '2026-12-05T10:45:00Z',
+          payments: [
+            {
+              id: 'pay-adm-1',
+              orderId: 'ord-adm-1',
+              provider: 'PAYWAY',
+              amount: '25.00',
+              currency: 'USD',
+              status: 'PENDING',
+              idempotencyKey: 'idem-adm-1',
+              providerReference: null,
+              tranId: 'PW_ADMIN_PENDING',
+              apv: null,
+              failureReason: null,
+              paidAt: null,
+              createdAt: '2026-12-05T10:45:00Z',
+            },
+          ],
+          tickets: [],
+        },
+        {
+          id: 'ord-adm-2',
+          userId: 'u-cust',
+          guestName: null,
+          guestEmail: null,
+          guestPhone: null,
+          status: 'PAID',
+          totalAmount: '25.00',
+          currency: 'USD',
+          paymentReference: 'PW_ADMIN_PAID',
+          expiresAt: '2026-12-05T10:15:00Z',
+          paidAt: '2026-12-05T10:02:00Z',
+          cancelledAt: null,
+          cancellationReason: null,
+          createdAt: '2026-12-05T10:00:00Z',
+          updatedAt: '2026-12-05T10:02:00Z',
+          payments: [
+            {
+              id: 'pay-adm-2',
+              orderId: 'ord-adm-2',
+              provider: 'PAYWAY',
+              amount: '25.00',
+              currency: 'USD',
+              status: 'SUCCEEDED',
+              idempotencyKey: 'idem-adm-2',
+              providerReference: 'PW_ADMIN_PAID',
+              tranId: 'PW_ADMIN_PAID',
+              apv: 'APV777',
+              failureReason: null,
+              paidAt: '2026-12-05T10:02:00Z',
+              createdAt: '2026-12-05T10:00:00Z',
+            },
+          ],
+          tickets: [],
+        },
+      ],
+      meta: { total: 2, page: 1, limit: 8, totalPages: 1 },
+    });
+
+    const syncSpy = vi
+      .spyOn(paymentsService, 'verifyPayWayPayment')
+      .mockResolvedValue({
+        idempotentReplay: false,
+        verificationStatus: 'APPROVED',
+        message: 'ABA PayWay payment approved and QR passes issued.',
+        payment: {
+          id: 'pay-adm-1',
+          orderId: 'ord-adm-1',
+          provider: 'PAYWAY',
+          amount: '25.00',
+          currency: 'USD',
+          status: 'SUCCEEDED',
+          idempotencyKey: 'idem-adm-1',
+          providerReference: 'PW_ADMIN_PENDING',
+          tranId: 'PW_ADMIN_PENDING',
+          apv: 'APV888',
+          failureReason: null,
+          paidAt: '2026-12-05T10:46:00Z',
+          createdAt: '2026-12-05T10:45:00Z',
+        },
+        order: {
+          id: 'ord-adm-1',
+          userId: 'u-cust',
+          guestName: null,
+          guestEmail: null,
+          guestPhone: null,
+          status: 'PAID',
+          totalAmount: '25.00',
+          currency: 'USD',
+          paymentReference: 'PW_ADMIN_PENDING',
+          expiresAt: null,
+          paidAt: '2026-12-05T10:46:00Z',
+          cancelledAt: null,
+          cancellationReason: null,
+          createdAt: '2026-12-05T10:45:00Z',
+          updatedAt: '2026-12-05T10:46:00Z',
+          payments: [],
+          tickets: [],
+        },
+      });
+
+    render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleAdmin, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/admin']}>
+            <AdminDashboardPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('PW_ADMIN_PENDING')).toBeInTheDocument();
+    });
+    expect(screen.getByText('APV: APV777')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /orders monitor/i })[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /auto-refresh \(15s\)/i }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /sync status/i }));
+
+    await waitFor(() => {
+      expect(syncSpy).toHaveBeenCalledWith({
+        orderId: 'ord-adm-1',
+        tranId: 'PW_ADMIN_PENDING',
+      });
+    });
+  });
 });
 
 afterEach(() => {
+  delete window.AbaPayway;
+  document
+    .querySelectorAll('script[data-payway-checkout="true"], #aba-checkout, #aba_checkout_sheet')
+    .forEach((node) => node.remove());
   vi.restoreAllMocks();
 });

@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Role } from '@prisma/client';
@@ -10,6 +11,7 @@ import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter';
 import { LoggingInterceptor } from '../src/common/interceptors/logging.interceptor';
 import { TransformInterceptor } from '../src/common/interceptors/transform.interceptor';
+import { PayWayHttpClient } from '../src/modules/payments/payway-http.client';
 import { PrismaService } from '../src/modules/prisma/prisma.service';
 
 describe('Universal E-Ticketing Platform (e2e)', () => {
@@ -39,10 +41,26 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
   let issuedQrPayload: string;
   let secondTicketCode: string;
 
+  const mockPayWayHttpClient = {
+    checkTransaction: jest.fn(),
+  };
+
   beforeAll(async () => {
+    process.env.PAYWAY_MERCHANT_ID ||= 'ec_e2e_merchant';
+    process.env.PAYWAY_API_KEY ||= 'e2e_test_payway_hmac_key_512';
+    process.env.PAYWAY_PURCHASE_URL ||=
+      'https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase';
+    process.env.PAYWAY_CHECK_TRANSACTION_URL ||=
+      'https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/check-transaction-2';
+    process.env.PAYWAY_ENABLED_CURRENCIES ||= 'USD';
+    process.env.PAYWAY_ENABLE_PAYMENT_GATE ||= 'false';
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PayWayHttpClient)
+      .useValue(mockPayWayHttpClient)
+      .compile();
 
     app = moduleFixture.createNestApplication();
     app.use(cookieParser());
@@ -96,6 +114,14 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
               guestEmail: guestBuyerEmail,
             },
           },
+        ],
+      },
+    });
+    await prisma.payment.deleteMany({
+      where: {
+        OR: [
+          { order: { user: { email: { in: [customerEmail, organizerEmail] } } } },
+          { order: { guestEmail: guestBuyerEmail } },
         ],
       },
     });
@@ -610,5 +636,229 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
       .set('x-guest-token', seededOrderRes.body.data.guestToken)
       .send({ reason: 'E2E cleanup' })
       .expect(200);
+  });
+
+  it('prepares signed ABA PayWay checkout from PostgreSQL catalog prices, rejects client tampering & disabled currencies, and protects secrets', async () => {
+    const orderRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        items: [{ ticketTypeId: regularTierId, quantity: 2 }],
+      })
+      .expect(201);
+
+    const pwOrderId = orderRes.body.data.id;
+    const expectedTotal = Number(orderRes.body.data.totalAmount).toFixed(2);
+
+    // Reject client-tampered price/amount fields via strict DTO validation
+    await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/prepare')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        orderId: pwOrderId,
+        amount: '0.01',
+      })
+      .expect(400);
+
+    // Reject disabled currency (KHR when merchant profile is USD-only)
+    await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/prepare')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        orderId: pwOrderId,
+        currency: 'KHR',
+      })
+      .expect(400);
+
+    // Prepare signed ABA PayWay checkout payload
+    const prepRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/prepare')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        orderId: pwOrderId,
+        currency: 'USD',
+        firstname: 'E2E',
+        lastname: 'Buyer',
+      })
+      .expect(200);
+
+    const payload = prepRes.body.data;
+    expect(payload.purchaseUrl).toBe(
+      'https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase',
+    );
+    expect(payload.tranId).toBeTruthy();
+    expect(payload.formFields.amount).toBe(expectedTotal);
+    expect(payload.formFields.shipping).toBe('0.00');
+    expect(payload.formFields.payment_option).toBe('');
+    expect(payload.formFields.payment_gate).toBeUndefined();
+    expect(JSON.stringify(prepRes.body)).not.toContain(
+      process.env.PAYWAY_API_KEY,
+    );
+
+    // Verify exact 24-field Purchase HMAC-SHA512 digest
+    const ff = payload.formFields;
+    const digestInput =
+      ff.req_time +
+      ff.merchant_id +
+      ff.tran_id +
+      ff.amount +
+      ff.items +
+      ff.shipping +
+      ff.firstname +
+      ff.lastname +
+      ff.email +
+      ff.phone +
+      ff.type +
+      ff.payment_option +
+      ff.return_url +
+      ff.cancel_url +
+      ff.continue_success_url +
+      ff.return_deeplink +
+      ff.currency +
+      ff.custom_fields +
+      ff.return_params +
+      ff.payout +
+      ff.lifetime +
+      ff.additional_params +
+      ff.google_pay_token +
+      ff.skip_success_page;
+    const expectedHash = crypto
+      .createHmac('sha512', process.env.PAYWAY_API_KEY!)
+      .update(digestInput)
+      .digest('base64');
+    expect(ff.hash).toBe(expectedHash);
+
+    // Verify DB record stores tranId safely with zero secret/hash leakage in metadata
+    const dbPayment = await prisma.payment.findUnique({
+      where: { tranId: payload.tranId },
+    });
+    expect(dbPayment).toBeTruthy();
+    const metaJson = JSON.stringify(dbPayment?.metadata ?? {});
+    expect(metaJson).not.toContain(process.env.PAYWAY_API_KEY);
+    expect(metaJson).not.toContain(process.env.PAYWAY_MERCHANT_ID);
+    expect(metaJson).not.toContain(ff.hash);
+
+    // Explicit error when placeholder/unconfigured credentials are active
+    const configSvc = app.get(ConfigService);
+    const originalGet = configSvc.get.bind(configSvc);
+    const cfgSpy = jest
+      .spyOn(configSvc, 'get')
+      .mockImplementation((key: string, defaultValue?: any) => {
+        if (key === 'payway') {
+          return {
+            merchantId: 'your_sandbox_merchant_id',
+            apiKey: 'your_sandbox_api_key',
+            purchaseUrl: process.env.PAYWAY_PURCHASE_URL,
+            checkTransactionUrl: process.env.PAYWAY_CHECK_TRANSACTION_URL,
+            callbackUrl: '',
+            enabledCurrencies: ['USD'],
+            enablePaymentGate: false,
+          };
+        }
+        return originalGet(key, defaultValue);
+      });
+
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/payments/payway/prepare')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ orderId: pwOrderId })
+        .expect(503);
+    } finally {
+      cfgSpy.mockRestore();
+    }
+  });
+
+  it('verifies ABA PayWay status via mocked check-transaction-2 across /verify and /callback idempotently', async () => {
+    mockPayWayHttpClient.checkTransaction.mockReset();
+
+    const prepRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/prepare')
+      .send({
+        items: [{ ticketTypeId: regularTierId, quantity: 1 }],
+        guestName: 'PayWay Guest Buyer',
+        guestEmail: guestBuyerEmail,
+        guestPhone: '+85512999888',
+        currency: 'USD',
+      })
+      .expect(200);
+
+    const gwOrderId = prepRes.body.data.order.id;
+    const gwGuestToken = prepRes.body.data.order.guestToken;
+    const tranId = prepRes.body.data.tranId;
+    const totalAmountNum = Number(prepRes.body.data.order.totalAmount);
+
+    expect(gwGuestToken).toBeTruthy();
+
+    // 1. Return check while PayWay reports PENDING (status 2)
+    mockPayWayHttpClient.checkTransaction.mockResolvedValueOnce({
+      status: { code: '00', message: 'Success' },
+      data: {
+        tran_id: tranId,
+        payment_status_code: 2,
+        payment_status: 'PENDING',
+        total_amount: totalAmountNum,
+        currency: 'USD',
+      },
+    });
+
+    const pendingRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/verify')
+      .set('x-guest-token', gwGuestToken)
+      .send({ orderId: gwOrderId, tranId })
+      .expect(200);
+
+    expect(pendingRes.body.data.verificationStatus).toBe('PENDING');
+    expect(pendingRes.body.data.order.status).toBe('PENDING');
+    expect(pendingRes.body.data.order.tickets).toHaveLength(0);
+
+    // 2. Pushback callback triggers server-side check-transaction-2 -> APPROVED
+    mockPayWayHttpClient.checkTransaction.mockResolvedValueOnce({
+      status: { code: '00', message: 'Success' },
+      data: {
+        tran_id: tranId,
+        payment_status_code: 0,
+        payment_status: 'APPROVED',
+        apv: 'E2EAPV99',
+        total_amount: totalAmountNum,
+        currency: 'USD',
+        bank_name: 'ABA Bank',
+      },
+    });
+
+    const callbackRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/callback')
+      .send({
+        tran_id: tranId,
+        apv: 'SPOOF_IGNORED',
+        status: '0',
+      })
+      .expect(200);
+
+    expect(callbackRes.body.data.verificationStatus).toBe('APPROVED');
+    expect(callbackRes.body.data.idempotentReplay).toBe(false);
+    expect(callbackRes.body.data.payment.apv).toBe('E2EAPV99');
+    expect(callbackRes.body.data.order.status).toBe('PAID');
+    expect(callbackRes.body.data.order.tickets).toHaveLength(1);
+    expect(callbackRes.body.data.order.tickets[0].qrPayload).toMatch(/^ETK1\./);
+    expect(mockPayWayHttpClient.checkTransaction).toHaveBeenCalledTimes(2);
+
+    // 3. Replaying verify & callback stays idempotent with zero duplicate HTTP checks or tickets
+    const replayVerifyRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/verify')
+      .set('x-guest-token', gwGuestToken)
+      .send({ orderId: gwOrderId, tranId })
+      .expect(200);
+
+    expect(replayVerifyRes.body.data.idempotentReplay).toBe(true);
+    expect(replayVerifyRes.body.data.order.tickets).toHaveLength(1);
+
+    const replayCallbackRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/payway/callback')
+      .send({ tran_id: tranId, status: '0' })
+      .expect(200);
+
+    expect(replayCallbackRes.body.data.idempotentReplay).toBe(true);
+    expect(mockPayWayHttpClient.checkTransaction).toHaveBeenCalledTimes(2);
   });
 });

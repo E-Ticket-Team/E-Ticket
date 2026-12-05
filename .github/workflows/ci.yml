@@ -44,7 +44,14 @@ jobs:
       PORT: 4000
       NODE_ENV: test
       API_PREFIX: api/v1
-      CORS_ORIGIN: "*"
+      CORS_ORIGIN: "http://localhost:3000"
+      FRONTEND_URL: "http://localhost:3000"
+      PAYWAY_MERCHANT_ID: ec000002
+      PAYWAY_API_KEY: test-sandbox-api-key
+      PAYWAY_PURCHASE_URL: https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/purchase
+      PAYWAY_CHECK_TRANSACTION_URL: https://checkout-sandbox.payway.com.kh/api/payment-gateway/v1/payments/check-transaction-2
+      PAYWAY_ENABLED_CURRENCIES: USD
+      PAYWAY_ENABLE_PAYMENT_GATE: "false"
 
     steps:
       - name: Checkout repository
@@ -75,7 +82,7 @@ jobs:
 
       - name: Apply Prisma database migrations
         working-directory: backend
-        run: npx prisma db push
+        run: npx prisma migrate deploy
 
       - name: Run E2E tests against PostgreSQL
         working-directory: backend
@@ -106,6 +113,10 @@ jobs:
       - name: Run TypeScript typecheck
         working-directory: frontend
         run: npm run typecheck
+
+      - name: Run unit tests
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend application
         working-directory: frontend
