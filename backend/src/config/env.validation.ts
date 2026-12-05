@@ -5,6 +5,8 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUrl,
+  Matches,
   Min,
   validateSync,
 } from 'class-validator';
@@ -34,6 +36,10 @@ class EnvironmentVariables {
   CORS_ORIGIN: string = '*';
 
   @IsString()
+  @IsOptional()
+  FRONTEND_URL?: string = 'http://localhost:3000';
+
+  @IsString()
   DATABASE_URL: string;
 
   @IsString()
@@ -56,10 +62,56 @@ class EnvironmentVariables {
   @Min(1)
   @IsOptional()
   ORDER_RESERVATION_MINUTES?: number = 15;
+
+  @IsString()
+  @IsOptional()
+  GOOGLE_CLIENT_ID?: string;
+
+  @IsString()
+  @IsOptional()
+  PAYWAY_MERCHANT_ID?: string;
+
+  @IsString()
+  @IsOptional()
+  PAYWAY_API_KEY?: string;
+
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @IsOptional()
+  PAYWAY_PURCHASE_URL?: string;
+
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @IsOptional()
+  PAYWAY_CHECK_TRANSACTION_URL?: string;
+
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
+  @IsOptional()
+  PAYWAY_CALLBACK_URL?: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z]{3}(,[A-Za-z]{3})*$/, {
+    message: 'PAYWAY_ENABLED_CURRENCIES must be comma-separated 3-letter ISO currency codes (e.g. USD or USD,KHR)',
+  })
+  @IsOptional()
+  PAYWAY_ENABLED_CURRENCIES?: string = 'USD';
+
+  @IsBooleanString()
+  @IsOptional()
+  PAYWAY_ENABLE_PAYMENT_GATE?: string = 'false';
 }
 
 export function validate(config: Record<string, unknown>) {
-  const validatedConfig = plainToInstance(EnvironmentVariables, config, {
+  const cleanedConfig = { ...config };
+  for (const optionalUrlKey of [
+    'PAYWAY_PURCHASE_URL',
+    'PAYWAY_CHECK_TRANSACTION_URL',
+    'PAYWAY_CALLBACK_URL',
+  ]) {
+    if (cleanedConfig[optionalUrlKey] === '') {
+      delete cleanedConfig[optionalUrlKey];
+    }
+  }
+
+  const validatedConfig = plainToInstance(EnvironmentVariables, cleanedConfig, {
     enableImplicitConversion: true,
   });
 

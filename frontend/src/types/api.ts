@@ -2,8 +2,14 @@ export type Role = 'ADMIN' | 'ORGANIZER' | 'CUSTOMER' | 'SCANNER';
 export type EventStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED' | 'COMPLETED';
 export type TicketStatus = 'VALID' | 'USED' | 'CANCELLED';
 export type OrderStatus = 'PENDING' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'EXPIRED';
-export type PaymentProvider = 'MOCK' | 'KHQR';
+export type PaymentProvider = 'MOCK' | 'KHQR' | 'PAYWAY';
 export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED';
+export type PayWayVerificationOutcome =
+  | 'APPROVED'
+  | 'PENDING'
+  | 'DECLINED'
+  | 'CANCELLED'
+  | 'REFUNDED';
 
 export interface UserProfile {
   id: string;
@@ -102,9 +108,29 @@ export interface PaymentRecord {
   status: PaymentStatus;
   idempotencyKey: string;
   providerReference: string | null;
+  tranId?: string | null;
+  apv?: string | null;
+  gatewayStatusCode?: string | null;
+  gatewayStatusText?: string | null;
   failureReason: string | null;
   paidAt: string | null;
   createdAt: string;
+}
+
+export interface PayWayPrepareResult {
+  purchaseUrl: string;
+  tranId: string;
+  formFields: Record<string, string>;
+  payment: PaymentRecord;
+  order: OrderSummary;
+}
+
+export interface PayWayVerifyResult {
+  idempotentReplay: boolean;
+  verificationStatus: PayWayVerificationOutcome;
+  message: string;
+  payment: PaymentRecord;
+  order: OrderSummary;
 }
 
 export interface TicketDetail {

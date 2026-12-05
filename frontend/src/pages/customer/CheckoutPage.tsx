@@ -1,24 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Clock,
   CreditCard,
+  Loader2,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import { animatePanelEnter } from '../../animations/transitions';
 import { useAuth } from '../../hooks/useAuth';
+import { usePayWayPlugin } from '../../hooks/usePayWayPlugin';
 import { useToast } from '../../contexts/ToastContext';
 import { ApiError } from '../../services/api';
 import { ordersService } from '../../services/orders.service';
 import { paymentsService } from '../../services/payments.service';
-import type { OrderSummary } from '../../types/api';
-import { formatBuyerEmail, formatBuyerName, formatCurrency, formatDateTime } from '../../utils/format';
+import type { OrderSummary, PayWayPrepareResult } from '../../types/api';
+import {
+  formatBuyerEmail,
+  formatBuyerName,
+  formatBuyerPhone,
+  formatCurrency,
+  formatDateTime,
+} from '../../utils/format';
 import { getGuestOrderToken, saveGuestOrderToken } from '../../utils/guestOrders';
 import { AlertBanner } from '../../components/AlertBanner';
 import { ConfirmModal } from '../../components/ConfirmModal';
@@ -26,6 +34,18 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { TicketPassCard } from '../../components/TicketPassCard';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Skeleton } from '../../components/common/Skeleton';
+
+export type PayWayCheckoutState =
+  | 'idle'
+  | 'preparing'
+  | 'plugin-loading'
+  | 'launching'
+  | 'pending'
+  | 'verifying'
+  | 'approved'
+  | 'cancelled'
+  | 'declined'
+  | 'error';
 
 function formatCountdown(msRemaining: number): string {
   if (msRemaining <= 0) return '00:00';
@@ -35,6 +55,28 @@ function formatCountdown(msRemaining: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function splitInitialNames(fullName: string): { first: string; last: string } {
+  const cleaned = fullName.trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    return { first: parts[0] || '', last: '' };
+  }
+  return { first: parts[0], last: parts.slice(1).join(' ') };
+}
+
+const STATE_LABELS: Record<PayWayCheckoutState, { label: string; className: string }> = {
+  idle: { label: 'Ready to Pay', className: 'badge' },
+  preparing: { label: 'Preparing Request...', className: 'badge badge-info' },
+  'plugin-loading': { label: 'Loading ABA PayWay...', className: 'badge badge-info' },
+  launching: { label: 'Opening PayWay Modal...', className: 'badge badge-info' },
+  pending: { label: 'Awaiting Payment', className: 'badge badge-warning' },
+  verifying: { label: 'Verifying Status...', className: 'badge badge-info' },
+  approved: { label: 'Approved & Issued', className: 'badge badge-success' },
+  cancelled: { label: 'Cancelled', className: 'badge badge-warning' },
+  declined: { label: 'Declined', className: 'badge badge-danger' },
+  error: { label: 'Notice', className: 'badge badge-danger' },
+};
+
 export function CheckoutPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const [searchParams] = useSearchParams();
@@ -43,6 +85,9 @@ export function CheckoutPage() {
   const confirmationRef = useRef<HTMLDivElement | null>(null);
 
   const queryToken = searchParams.get('token');
+  const paywayReturn = searchParams.get('payway_return');
+  const paywayCancel = searchParams.get('payway_cancel');
+  const queryTranId = searchParams.get('tran_id');
   const guestToken = queryToken || getGuestOrderToken(orderId);
 
   useEffect(() => {
@@ -51,28 +96,61 @@ export function CheckoutPage() {
     }
   }, [orderId, queryToken]);
 
+  const {
+    error: pluginError,
+    ensureLoaded,
+    cleanupContainers,
+    launchCheckout,
+  } = usePayWayPlugin();
+
   const [order, setOrder] = useState<OrderSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
-  const [processing, setProcessing] = useState(false);
+  const [checkoutState, setCheckoutState] = useState<PayWayCheckoutState>('idle');
+  const [paywaySession, setPaywaySession] = useState<PayWayPrepareResult | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [buyerEmail, setBuyerEmail] = useState('');
+  const [buyerPhone, setBuyerPhone] = useState('');
+  const contactHydratedRef = useRef(false);
+
   const [idempotencyKey, setIdempotencyKey] = useState<string>(
-    () => `pay-${orderId ?? 'ord'}-${crypto.randomUUID()}`,
+    () => `payway-${orderId ?? 'ord'}-${crypto.randomUUID()}`,
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const shouldLaunchRef = useRef(false);
+  const returnHandledRef = useRef(false);
+  const verifyingRef = useRef(false);
+
   const loadOrder = useCallback(async () => {
-    if (!orderId) return;
+    if (!orderId) return null;
     try {
       setLoading(true);
       const data = await ordersService.getById(orderId, guestToken);
       setOrder(data);
+      if (data.status === 'PAID') {
+        setCheckoutState('approved');
+      }
+      if (!contactHydratedRef.current) {
+        const split = splitInitialNames(formatBuyerName(data));
+        setFirstName(data.user?.firstName || split.first);
+        setLastName(data.user?.lastName || split.last || 'Buyer');
+        const emailVal = formatBuyerEmail(data);
+        setBuyerEmail(emailVal === '—' ? '' : emailVal);
+        const phoneVal = formatBuyerPhone(data);
+        setBuyerPhone(phoneVal === '—' ? '' : phoneVal);
+        contactHydratedRef.current = true;
+      }
       setError(null);
+      return data;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to load order.');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -90,39 +168,202 @@ export function CheckoutPage() {
     return () => window.clearInterval(interval);
   }, [order?.status, order?.expiresAt]);
 
-  async function handleMockPayment(simulateOutcome: 'SUCCEEDED' | 'FAILED') {
+  const verifyWithServer = useCallback(
+    async (explicitTranId?: string, silent = false) => {
+      if (!orderId || verifyingRef.current) return;
+      verifyingRef.current = true;
+      if (!silent) {
+        setCheckoutState('verifying');
+        setPayError(null);
+      }
+
+      try {
+        const result = await paymentsService.verifyPayWayPayment(
+          {
+            orderId,
+            tranId: explicitTranId || paywaySession?.tranId || undefined,
+          },
+          guestToken,
+        );
+        setOrder(result.order);
+
+        if (result.verificationStatus === 'APPROVED') {
+          cleanupContainers();
+          setCheckoutState('approved');
+          setPayError(null);
+          showToast('ABA PayWay payment approved and QR passes issued!', {
+            variant: 'success',
+          });
+          window.setTimeout(() => animatePanelEnter(confirmationRef.current), 20);
+        } else if (result.verificationStatus === 'DECLINED') {
+          cleanupContainers();
+          setCheckoutState('declined');
+          setPayError(result.message);
+          setIdempotencyKey(`payway-${orderId}-${crypto.randomUUID()}`);
+        } else if (result.verificationStatus === 'CANCELLED') {
+          cleanupContainers();
+          setCheckoutState('cancelled');
+          if (!silent) setPayError(result.message);
+          setIdempotencyKey(`payway-${orderId}-${crypto.randomUUID()}`);
+        } else {
+          setCheckoutState('pending');
+        }
+      } catch (err) {
+        if (!silent) {
+          const msg =
+            err instanceof ApiError
+              ? err.message
+              : 'Unable to verify payment status with the server.';
+          setPayError(msg);
+          setCheckoutState('error');
+        }
+      } finally {
+        verifyingRef.current = false;
+      }
+    },
+    [orderId, paywaySession?.tranId, guestToken, showToast, cleanupContainers],
+  );
+
+  useEffect(() => {
+    return () => {
+      cleanupContainers();
+    };
+  }, [cleanupContainers]);
+
+  // Explicit click-triggered ABA PayWay launch (never auto-launches on page load or return routes)
+  useEffect(() => {
+    if (!paywaySession || !shouldLaunchRef.current) return;
+    shouldLaunchRef.current = false;
+
+    let cancelled = false;
+    async function runPluginLaunch() {
+      setCheckoutState('plugin-loading');
+      const loaded = await ensureLoaded();
+      if (cancelled) return;
+      if (!loaded) {
+        setCheckoutState('error');
+        setPayError(
+          pluginError ||
+            'Unable to load ABA PayWay Checkout plugin. Check network/CSP settings and try again.',
+        );
+        return;
+      }
+
+      setCheckoutState('launching');
+      await new Promise<void>((resolve) => {
+        if (typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => resolve());
+        } else {
+          window.setTimeout(resolve, 0);
+        }
+      });
+
+      if (cancelled) return;
+      const launched = await launchCheckout();
+      if (cancelled) return;
+
+      if (launched) {
+        setCheckoutState('pending');
+      } else {
+        setCheckoutState('error');
+        setPayError(
+          'Unable to open ABA PayWay Checkout modal. You can retry launching below.',
+        );
+      }
+    }
+
+    runPluginLaunch();
+    return () => {
+      cancelled = true;
+    };
+  }, [paywaySession, ensureLoaded, launchCheckout, pluginError]);
+
+  // Verify status strictly on backend when returning from PayWay redirect
+  useEffect(() => {
+    if (!order || returnHandledRef.current) return;
+    if (order.status === 'PAID') {
+      setCheckoutState('approved');
+      return;
+    }
+
+    if (paywayReturn === '1') {
+      returnHandledRef.current = true;
+      verifyWithServer(queryTranId || undefined, false);
+      return;
+    }
+
+    if (paywayCancel === '1') {
+      returnHandledRef.current = true;
+      const hasPaywayAttempt =
+        Boolean(queryTranId) ||
+        Boolean(order.payments?.some((p) => p.provider === 'PAYWAY' && p.tranId));
+      if (hasPaywayAttempt) {
+        verifyWithServer(queryTranId || undefined, false);
+      } else {
+        setCheckoutState('cancelled');
+      }
+    }
+  }, [order, paywayReturn, paywayCancel, queryTranId, verifyWithServer]);
+
+  // Background polling while awaiting ABA PayWay confirmation
+  useEffect(() => {
+    if (checkoutState !== 'pending' || order?.status !== 'PENDING') return;
+    const latestTranId =
+      paywaySession?.tranId ||
+      order.payments?.find((p) => p.provider === 'PAYWAY' && p.tranId)?.tranId ||
+      undefined;
+    if (!latestTranId) return;
+
+    const timer = window.setInterval(() => {
+      verifyWithServer(latestTranId, true);
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [checkoutState, order?.status, order?.payments, paywaySession?.tranId, verifyWithServer]);
+
+  async function handleStartPayWayCheckout() {
     if (!order) return;
     setPayError(null);
-    setProcessing(true);
+    setCheckoutState('preparing');
+    shouldLaunchRef.current = true;
 
     try {
-      const result = await paymentsService.processOrderPayment(
-        order.id,
+      const prepared = await paymentsService.preparePayWayCheckout(
         {
-          provider: 'MOCK',
+          orderId: order.id,
+          currency: order.currency,
+          firstname: firstName.trim() || undefined,
+          lastname: lastName.trim() || undefined,
+          email: buyerEmail.trim() || undefined,
+          phone: buyerPhone.trim() || undefined,
           idempotencyKey,
-          simulateOutcome,
         },
         guestToken,
       );
-      setOrder(result.order);
-
-      if (result.payment.status === 'SUCCEEDED') {
-        showToast('Payment confirmed and QR passes issued!', { variant: 'success' });
-        window.setTimeout(() => animatePanelEnter(confirmationRef.current), 20);
-      } else {
-        setPayError(
-          result.payment.failureReason ||
-            'Simulated payment declined. You may retry before your reservation expires.',
-        );
-        setIdempotencyKey(`pay-${order.id}-${crypto.randomUUID()}`);
-      }
+      setOrder(prepared.order);
+      setPaywaySession(prepared);
+      setIdempotencyKey(`payway-${order.id}-${crypto.randomUUID()}`);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Payment processing failed.';
+      shouldLaunchRef.current = false;
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to prepare ABA PayWay checkout.';
       setPayError(msg);
-      await loadOrder();
-    } finally {
-      setProcessing(false);
+      setCheckoutState('error');
+    }
+  }
+
+  async function handleReopenModal() {
+    if (!paywaySession) return;
+    setPayError(null);
+    setCheckoutState('launching');
+    const launched = await launchCheckout();
+    if (launched) {
+      setCheckoutState('pending');
+    } else {
+      setCheckoutState('error');
+      setPayError(pluginError || 'Unable to re-open ABA PayWay modal.');
     }
   }
 
@@ -137,6 +378,7 @@ export function CheckoutPage() {
       );
       setOrder(updated);
       setConfirmCancel(false);
+      setCheckoutState('cancelled');
       showToast('Order cancelled and seats released back to inventory.', {
         variant: 'info',
       });
@@ -175,7 +417,24 @@ export function CheckoutPage() {
     order.status === 'EXPIRED' ||
     (order.status === 'PENDING' && Boolean(order.expiresAt) && msRemaining <= 0);
 
-  const isPaid = order.status === 'PAID';
+  const isPaid = order.status === 'PAID' || checkoutState === 'approved';
+  const busy =
+    checkoutState === 'preparing' ||
+    checkoutState === 'plugin-loading' ||
+    checkoutState === 'launching' ||
+    checkoutState === 'verifying';
+
+  const activeTranId =
+    paywaySession?.tranId ||
+    queryTranId ||
+    order.payments?.find((p) => p.provider === 'PAYWAY' && p.tranId)?.tranId ||
+    null;
+
+  const latestPaywayPayment = order.payments?.find(
+    (p) => p.provider === 'PAYWAY',
+  );
+
+  const stateMeta = STATE_LABELS[isPaid ? 'approved' : checkoutState];
 
   return (
     <div>
@@ -183,7 +442,7 @@ export function CheckoutPage() {
         title="Secure Checkout"
         subtitle={`Order Reference: ${order.id} · Attendee: ${formatBuyerName(order)} (${formatBuyerEmail(order)})`}
         actions={
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <StatusBadge
               status={reservationExpired && order.status === 'PENDING' ? 'EXPIRED' : order.status}
             />
@@ -207,7 +466,7 @@ export function CheckoutPage() {
         </div>
         <div className={`checkout-step ${isPaid ? 'done' : 'active'}`}>
           <CreditCard size={16} color="var(--color-primary)" />
-          <span>2. Backend Payment Verification</span>
+          <span>2. ABA PayWay Verification</span>
         </div>
         <div className={`checkout-step ${isPaid ? 'done' : ''}`}>
           <QrCode size={16} color={isPaid ? 'var(--color-primary)' : 'var(--color-text-muted)'} />
@@ -235,7 +494,19 @@ export function CheckoutPage() {
         />
       )}
 
-      {payError && <AlertBanner variant="error" title="Payment Notice" message={payError} />}
+      {payError && (
+        <AlertBanner
+          variant={checkoutState === 'cancelled' ? 'warning' : 'error'}
+          title={
+            checkoutState === 'declined'
+              ? 'Payment Declined'
+              : checkoutState === 'cancelled'
+                ? 'Checkout Cancelled'
+                : 'ABA PayWay Notice'
+          }
+          message={payError}
+        />
+      )}
 
       {isPaid && (
         <div ref={confirmationRef} className="alert alert-success">
@@ -243,8 +514,14 @@ export function CheckoutPage() {
           <div>
             <strong>Payment Verified &amp; Tickets Issued</strong>
             <div style={{ fontSize: '0.88rem' }}>
-              Reference: <span className="code-chip">{order.paymentReference}</span> · Paid on{' '}
-              {formatDateTime(order.paidAt)}. Your QR passes are ready below and in your Ticket Wallet.
+              Reference: <span className="code-chip">{order.paymentReference}</span>
+              {latestPaywayPayment?.apv ? (
+                <>
+                  {' '}
+                  · APV: <span className="code-chip">{latestPaywayPayment.apv}</span>
+                </>
+              ) : null}{' '}
+              · Paid on {formatDateTime(order.paidAt)}. Your admission passes are ready below.
             </div>
           </div>
         </div>
@@ -292,63 +569,148 @@ export function CheckoutPage() {
         </div>
 
         <aside className="card card-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CreditCard size={18} color="var(--color-primary)" />
-            <h2 className="card-title">Payment Method</h2>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <CreditCard size={18} color="var(--color-primary)" />
+              <h2 className="card-title">ABA PayWay Checkout</h2>
+            </div>
+            <span className={stateMeta.className} data-testid="checkout-state-badge">
+              {stateMeta.label}
+            </span>
           </div>
 
           {order.status === 'PENDING' && !reservationExpired ? (
             <>
               <div className="tier-card selected">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ fontSize: '0.95rem' }}>Development Mock Provider</strong>
-                  <span className="badge badge-warning">DEV ONLY</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: '0.95rem' }}>ABA PayWay Sandbox Gateway</strong>
+                  <span className="badge badge-info">HOSTED CHECKOUT</span>
                 </div>
-                <p style={{ fontSize: '0.83rem', color: 'var(--color-text-secondary)', marginBottom: 14 }}>
-                  Simulated payment gateway for local &amp; QA verification. The backend validates status and issues QR passes idempotently.
+                <p style={{ fontSize: '0.83rem', color: 'var(--color-text-secondary)', marginBottom: 12 }}>
+                  Totals are signed server-side and verified with ABA PayWay before issuing digital tickets. Available payment options depend on your merchant profile.
                 </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
+                  <div className="input-group">
+                    <label htmlFor="checkout-firstname" className="input-label">
+                      First Name
+                    </label>
+                    <input
+                      id="checkout-firstname"
+                      type="text"
+                      className="input"
+                      value={firstName}
+                      disabled={busy}
+                      onChange={(e) => setFirstName(e.target.value)}
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label htmlFor="checkout-lastname" className="input-label">
+                      Last Name
+                    </label>
+                    <input
+                      id="checkout-lastname"
+                      type="text"
+                      className="input"
+                      value={lastName}
+                      disabled={busy}
+                      onChange={(e) => setLastName(e.target.value)}
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label htmlFor="checkout-email" className="input-label">
+                      Receipt Email
+                    </label>
+                    <input
+                      id="checkout-email"
+                      type="email"
+                      className="input"
+                      value={buyerEmail}
+                      disabled={busy}
+                      onChange={(e) => setBuyerEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label htmlFor="checkout-phone" className="input-label">
+                      Phone Number
+                    </label>
+                    <input
+                      id="checkout-phone"
+                      type="tel"
+                      className="input"
+                      placeholder="+855 12 345 678"
+                      value={buyerPhone}
+                      disabled={busy}
+                      onChange={(e) => setBuyerPhone(e.target.value)}
+                    />
+                  </div>
+                </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <button
                     type="button"
                     className="btn btn-primary btn-lg"
-                    disabled={processing}
-                    onClick={() => handleMockPayment('SUCCEEDED')}
+                    disabled={busy}
+                    onClick={handleStartPayWayCheckout}
                   >
-                    <ShieldCheck size={17} />
+                    {busy ? (
+                      <Loader2 size={17} className="animate-spin" />
+                    ) : (
+                      <ShieldCheck size={17} />
+                    )}
                     <span>
-                      {processing
-                        ? 'Verifying on Backend...'
-                        : `Confirm Payment (${formatCurrency(order.totalAmount)})`}
+                      {checkoutState === 'preparing'
+                        ? 'Preparing Secure Request...'
+                        : checkoutState === 'plugin-loading'
+                          ? 'Loading ABA PayWay Plugin...'
+                          : checkoutState === 'launching'
+                            ? 'Launching ABA PayWay...'
+                            : checkoutState === 'verifying'
+                              ? 'Verifying Payment Status...'
+                              : `Pay with ABA PayWay (${formatCurrency(order.totalAmount)})`}
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={processing}
-                    onClick={() => handleMockPayment('FAILED')}
-                  >
-                    <AlertTriangle size={14} />
-                    <span>Simulate Declined Payment</span>
-                  </button>
-                </div>
-              </div>
+                  {(checkoutState === 'pending' || activeTranId) && (
+                    <div className="flex flex-wrap gap-2">
+                      {paywaySession && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm flex-1"
+                          disabled={busy}
+                          onClick={handleReopenModal}
+                        >
+                          <CreditCard size={14} />
+                          <span>Re-open ABA PayWay</span>
+                        </button>
+                      )}
+                      {activeTranId && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm flex-1"
+                          disabled={busy}
+                          onClick={() => verifyWithServer(activeTranId, false)}
+                        >
+                          <RefreshCw size={14} />
+                          <span>Verify Payment Status</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-              <div className="tier-card" style={{ opacity: 0.8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <strong style={{ fontSize: '0.92rem' }}>Bakong KHQR (Planned)</strong>
-                  <span className="badge">NOT CONFIGURED</span>
+                  {activeTranId && (
+                    <div className="text-[11px] text-[#53665E] font-mono bg-[#FAFCFA] border border-[#E3EBE5] rounded-lg px-3 py-2">
+                      Transaction ID: <strong>{activeTranId}</strong>
+                      {checkoutState === 'pending' && ' · Auto-checking confirmation...'}
+                    </div>
+                  )}
                 </div>
-                <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
-                  KHQR provider contract is prepared on the backend and requires NBC Bakong merchant credentials before activation.
-                </p>
               </div>
 
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={processing || cancelling}
+                disabled={busy || cancelling}
                 onClick={() => setConfirmCancel(true)}
               >
                 <XCircle size={15} />
@@ -383,6 +745,23 @@ export function CheckoutPage() {
           )}
         </aside>
       </div>
+
+      {/* Hidden ABA PayWay hosted checkout plugin form (populated transiently from NestJS signed response) */}
+      {paywaySession && (
+        <form
+          id="aba_merchant_request"
+          target="aba_webservice"
+          method="POST"
+          action={paywaySession.purchaseUrl}
+          style={{ display: 'none' }}
+        >
+          {Object.entries(paywaySession.formFields)
+            .filter(([key]) => key !== 'api_key')
+            .map(([key, value]) => (
+              <input key={key} type="hidden" name={key} value={value} />
+            ))}
+        </form>
+      )}
 
       {isPaid && order.tickets && order.tickets.length > 0 && (
         <section style={{ marginTop: 32 }}>

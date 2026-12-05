@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import type { EventItem, OrderStatus, OrderSummary } from '@/types/api';
 import {
   formatBuyerEmail,
@@ -31,6 +31,8 @@ interface BuyersListCardProps {
   defaultPageSize?: number;
   serverPagination?: BuyersListServerPagination;
   emptyMessage?: string;
+  onSyncPayWayOrder?: (orderId: string, tranId?: string) => Promise<void>;
+  syncingOrderId?: string | null;
 }
 
 const ORDER_STATUSES: Array<{ value: OrderStatus | 'ALL'; label: string }> = [
@@ -74,6 +76,8 @@ function summarizeOrderTicket(order: OrderSummary): {
 }
 
 function getOrderReference(order: OrderSummary): string {
+  const payway = order.payments?.find((p) => p.provider === 'PAYWAY' && p.tranId);
+  if (payway?.tranId) return payway.tranId;
   if (order.paymentReference) return order.paymentReference;
   return `ORD-${order.id.slice(0, 8).toUpperCase()}`;
 }
@@ -87,6 +91,8 @@ export function BuyersListCard({
   defaultPageSize = 8,
   serverPagination,
   emptyMessage = 'No matching buyer orders found.',
+  onSyncPayWayOrder,
+  syncingOrderId = null,
 }: BuyersListCardProps) {
   const [localSearch, setLocalSearch] = useState('');
   const [localStatus, setLocalStatus] = useState<OrderStatus | 'ALL'>('ALL');
@@ -297,13 +303,27 @@ export function BuyersListCard({
             <tbody>
               {displayedOrders.map((order) => {
                 const ticketSummary = summarizeOrderTicket(order);
+                const latestPayway = order.payments?.find(
+                  (p) => p.provider === 'PAYWAY' && Boolean(p.tranId),
+                );
+                const canSyncPayway =
+                  Boolean(onSyncPayWayOrder) &&
+                  order.status === 'PENDING' &&
+                  Boolean(latestPayway?.tranId);
+                const isSyncing = syncingOrderId === order.id;
+
                 return (
                   <tr
                     key={order.id}
                     className="border-b border-[#E3EBE5] last:border-b-0 hover:bg-[#FAFCFA] transition-colors"
                   >
                     <td className="py-3.5 px-4 text-xs font-mono font-semibold text-[#052E25] whitespace-nowrap">
-                      {getOrderReference(order)}
+                      <div>{getOrderReference(order)}</div>
+                      {latestPayway?.apv && (
+                        <div className="text-[10.5px] font-sans font-bold text-[#087F5B]">
+                          APV: {latestPayway.apv}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-[13px] font-semibold text-[#102A21] whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
@@ -336,7 +356,29 @@ export function BuyersListCard({
                       {formatCurrency(order.totalAmount)}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <StatusBadge status={order.status} />
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={order.status} />
+                        {canSyncPayway && (
+                          <button
+                            type="button"
+                            disabled={isSyncing}
+                            onClick={() =>
+                              onSyncPayWayOrder?.(
+                                order.id,
+                                latestPayway?.tranId || undefined,
+                              )
+                            }
+                            className="btn btn-secondary btn-sm"
+                            title="Verify live status with ABA PayWay"
+                          >
+                            <RefreshCw
+                              size={12}
+                              className={isSyncing ? 'animate-spin' : ''}
+                            />
+                            <span>{isSyncing ? 'Syncing' : 'Sync Status'}</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

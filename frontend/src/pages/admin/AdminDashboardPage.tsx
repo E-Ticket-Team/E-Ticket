@@ -24,6 +24,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { ApiError } from '../../services/api';
 import { adminService } from '../../services/admin.service';
 import { eventsService } from '../../services/events.service';
+import { paymentsService } from '../../services/payments.service';
 import type {
   AdminOverviewData,
   AdminUserRow,
@@ -158,6 +159,8 @@ export function AdminDashboardPage() {
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
+  const [autoRefreshOrders, setAutoRefreshOrders] = useState(false);
 
   // Tickets Monitor state
   const [tickets, setTickets] = useState<TicketDetail[]>([]);
@@ -279,6 +282,14 @@ export function AdminDashboardPage() {
     loadTickets();
   }, [loadTickets]);
 
+  useEffect(() => {
+    if (tab !== 'orders' || !autoRefreshOrders) return;
+    const timer = window.setInterval(() => {
+      loadOrders();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [tab, autoRefreshOrders, loadOrders]);
+
   async function refreshAll() {
     await Promise.all([
       loadOverview(),
@@ -386,6 +397,30 @@ export function AdminDashboardPage() {
       setDeleteTarget(null);
     } finally {
       setDeletingEvent(false);
+    }
+  }
+
+  async function handleSyncPayWayOrder(orderId: string, tranId?: string) {
+    try {
+      setSyncingOrderId(orderId);
+      const result = await paymentsService.verifyPayWayPayment({ orderId, tranId });
+      showToast(result.message, {
+        variant:
+          result.verificationStatus === 'APPROVED'
+            ? 'success'
+            : result.verificationStatus === 'DECLINED' ||
+                result.verificationStatus === 'CANCELLED'
+              ? 'error'
+              : 'info',
+      });
+      await Promise.all([loadOrders(), loadOverview(), loadTickets()]);
+    } catch (err) {
+      showToast(
+        err instanceof ApiError ? err.message : 'Unable to verify ABA PayWay status.',
+        { variant: 'error' },
+      );
+    } finally {
+      setSyncingOrderId(null);
     }
   }
 
@@ -668,6 +703,8 @@ export function AdminDashboardPage() {
             subtitle="Platform-wide ticket reservations, contact numbers, and settlement statuses."
             orders={orders}
             loading={ordersLoading}
+            onSyncPayWayOrder={handleSyncPayWayOrder}
+            syncingOrderId={syncingOrderId}
             serverPagination={{
               total: ordersTotal,
               page: orderPage,
@@ -1080,11 +1117,32 @@ export function AdminDashboardPage() {
       {/* ORDERS MONITOR TAB */}
       {tab === 'orders' && (
         <div className="flex flex-col gap-5">
+          <div className="bg-white border border-[#E3EBE5] rounded-2xl px-4 py-3 shadow-[0_2px_10px_rgba(5,46,37,0.04)] flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-[#53665E]">
+              Sync pending ABA PayWay checkouts manually or enable periodic polling every 15 seconds.
+            </div>
+            <button
+              type="button"
+              onClick={() => setAutoRefreshOrders((prev) => !prev)}
+              aria-pressed={autoRefreshOrders}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                autoRefreshOrders
+                  ? 'bg-[#E7F5EE] border-[#087F5B]/30 text-[#087F5B]'
+                  : 'bg-[#F6F8F5] border-[#C8D6CD] text-[#53665E] hover:text-[#052E25]'
+              }`}
+            >
+              <RefreshCw size={13} className={autoRefreshOrders ? 'animate-spin' : ''} />
+              <span>{autoRefreshOrders ? 'Auto-refresh: ON (15s)' : 'Auto-refresh (15s)'}</span>
+            </button>
+          </div>
+
           <BuyersListCard
             title="Platform Orders & Buyers List"
             subtitle="Complete payment references, buyer phone contacts, and order settlement history across all organizers."
             orders={orders}
             loading={ordersLoading}
+            onSyncPayWayOrder={handleSyncPayWayOrder}
+            syncingOrderId={syncingOrderId}
             serverPagination={{
               total: ordersTotal,
               page: orderPage,

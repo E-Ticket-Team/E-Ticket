@@ -21,6 +21,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { ApiError } from '../../services/api';
 import { eventsService } from '../../services/events.service';
 import { organizerService } from '../../services/organizer.service';
+import { paymentsService } from '../../services/payments.service';
 import type {
   EventItem,
   EventStatus,
@@ -84,6 +85,7 @@ export function OrganizerDashboardPage({
   const [deleteTarget, setDeleteTarget] = useState<EventItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -149,6 +151,30 @@ export function OrganizerDashboardPage({
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function handleSyncPayWayOrder(orderId: string, tranId?: string) {
+    try {
+      setSyncingOrderId(orderId);
+      const result = await paymentsService.verifyPayWayPayment({ orderId, tranId });
+      showToast(result.message, {
+        variant:
+          result.verificationStatus === 'APPROVED'
+            ? 'success'
+            : result.verificationStatus === 'DECLINED' ||
+                result.verificationStatus === 'CANCELLED'
+              ? 'error'
+              : 'info',
+      });
+      await loadData();
+    } catch (err) {
+      showToast(
+        err instanceof ApiError ? err.message : 'Unable to verify ABA PayWay status.',
+        { variant: 'error' },
+      );
+    } finally {
+      setSyncingOrderId(null);
     }
   }
 
@@ -437,6 +463,8 @@ export function OrganizerDashboardPage({
                 orders={orders}
                 events={events}
                 defaultPageSize={8}
+                onSyncPayWayOrder={handleSyncPayWayOrder}
+                syncingOrderId={syncingOrderId}
                 emptyMessage="No ticket orders recorded for your events yet."
               />
 
@@ -817,6 +845,8 @@ export function OrganizerDashboardPage({
                 orders={orders}
                 events={events}
                 defaultPageSize={12}
+                onSyncPayWayOrder={handleSyncPayWayOrder}
+                syncingOrderId={syncingOrderId}
                 emptyMessage="No ticket orders found for your organization."
               />
             </div>

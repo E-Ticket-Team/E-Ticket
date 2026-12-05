@@ -38,6 +38,7 @@ enum TicketStatus {
 enum PaymentProvider {
   MOCK
   KHQR
+  PAYWAY
 }
 
 enum PaymentStatus {
@@ -169,6 +170,11 @@ model Payment {
   status            PaymentStatus   @default(PENDING)
   idempotencyKey    String          @unique
   providerReference String?         @unique
+  tranId            String?         @unique
+  apv               String?
+  gatewayStatusCode String?
+  gatewayStatusText String?
+  reqTime           String?
   failureReason     String?
   metadata          Json?
   paidAt            DateTime?
