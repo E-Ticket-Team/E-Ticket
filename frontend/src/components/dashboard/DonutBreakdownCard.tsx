@@ -41,14 +41,22 @@ export function DonutBreakdownCard({
     const fraction = total > 0 ? seg.value / total : 0;
     const strokeLength = fraction * circumference;
     const gap = nonZeroSegments.length > 1 ? 4 : 0;
-    const dashArray = `${Math.max(0, strokeLength - gap)} ${circumference}`;
+    const visibleLength = Math.max(4, strokeLength - gap);
+    const dashArray = `${visibleLength} ${circumference}`;
     const dashOffset = -cumulativeFraction * circumference;
     cumulativeFraction += fraction;
+    const pctRaw = fraction * 100;
+    const percentageLabel =
+      pctRaw > 0 && pctRaw < 0.1
+        ? '<0.1'
+        : pctRaw < 1
+          ? pctRaw.toFixed(1)
+          : String(Math.round(pctRaw));
     return {
       ...seg,
       dashArray,
       dashOffset,
-      percentage: Math.round(fraction * 100),
+      percentageLabel,
     };
   });
 
@@ -78,7 +86,7 @@ export function DonutBreakdownCard({
                   {activeSegment.label}
                 </div>
                 <div className="text-xs font-extrabold tabular-nums text-[#087F5B]">
-                  {new Intl.NumberFormat('en-US').format(activeSegment.value)} ({activeSegment.percentage}%)
+                  {new Intl.NumberFormat('en-US').format(activeSegment.value)} ({activeSegment.percentageLabel}%)
                 </div>
               </div>
             )}

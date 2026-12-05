@@ -201,8 +201,8 @@ export function DashboardShellLayout({
 
   return (
     <div className="min-h-screen w-full bg-[#F5F8F6] flex">
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden lg:flex w-[252px] shrink-0 bg-white border-r border-[#E3EBE5] flex-col p-5 sticky top-0 h-screen overflow-y-auto">
+      {/* Desktop Fixed Left Sidebar (always locked full-height) */}
+      <aside className="hidden lg:flex lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 w-[252px] shrink-0 bg-white border-r border-[#E3EBE5] flex-col p-5 overflow-y-auto">
         {sidebarContent}
       </aside>
 
@@ -233,9 +233,9 @@ export function DashboardShellLayout({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top White App Header */}
-        <header className="h-[72px] bg-white border-b border-[#E3EBE5] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+      <div className="flex-1 min-w-0 flex flex-col lg:pl-[252px]">
+        {/* Fixed White App Header (never scrolls out of view) */}
+        <header className="h-[72px] fixed top-0 left-0 right-0 lg:left-[252px] z-30 bg-white/95 backdrop-blur-md border-b border-[#E3EBE5] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -295,7 +295,7 @@ export function DashboardShellLayout({
         </header>
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 pt-[88px] sm:pt-[96px] pb-8 px-4 sm:px-6 lg:px-8 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>

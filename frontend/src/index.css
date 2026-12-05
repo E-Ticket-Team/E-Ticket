@@ -82,7 +82,7 @@
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   h1,
@@ -253,7 +253,7 @@
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 20px;
 }
 
 .nav-link {
@@ -263,6 +263,7 @@
   padding: 22px 2px;
   font-size: 0.89rem;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--color-text-secondary);
   border-bottom: 2px solid transparent;
   transition: color 150ms ease, border-color 150ms ease;

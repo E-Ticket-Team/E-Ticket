@@ -820,6 +820,8 @@ describe('Frontend Components & Role-Based UI', () => {
 
     expect(screen.getByText('Admin Console')).toBeInTheDocument();
     expect(screen.getByText('Super Admin')).toBeInTheDocument();
+    expect(screen.getByRole('complementary')).toHaveClass('lg:fixed', 'lg:inset-y-0', 'lg:left-0');
+    expect(screen.getByRole('banner')).toHaveClass('fixed', 'top-0');
 
     await waitFor(() => {
       expect(screen.getByText('$2,750.00')).toBeInTheDocument();
