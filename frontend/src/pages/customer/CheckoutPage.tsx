@@ -594,11 +594,11 @@ export function CheckoutPage() {
           </div>
         </div>
 
-        <aside className="card card-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <aside className="card card-padded flex flex-col gap-5">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E3EBE5]">
+            <div className="flex items-center gap-2">
               <CreditCard size={18} color="var(--color-primary)" />
-              <h2 className="card-title">ABA PayWay Checkout</h2>
+              <h2 className="card-title">Payment</h2>
             </div>
             <span className={stateMeta.className} data-testid="checkout-state-badge">
               {stateMeta.label}
@@ -607,183 +607,152 @@ export function CheckoutPage() {
 
           {order.status === 'PENDING' && !reservationExpired ? (
             <>
-              <div className="tier-card selected">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong style={{ fontSize: '0.95rem' }}>ABA PayWay Sandbox Gateway</strong>
-                  <span className="badge badge-info">HOSTED CHECKOUT</span>
-                </div>
-                <p style={{ fontSize: '0.83rem', color: 'var(--color-text-secondary)', marginBottom: 12 }}>
-                  Totals are signed server-side and verified with ABA PayWay before issuing digital tickets. Available payment options depend on your merchant profile.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
-                  <div className="input-group">
-                    <label htmlFor="checkout-firstname" className="input-label">
-                      First Name
-                    </label>
-                    <input
-                      id="checkout-firstname"
-                      type="text"
-                      className="input"
-                      value={firstName}
-                      disabled={busy}
-                      onChange={(e) => setFirstName(e.target.value)}
-                    />
-                  </div>
-                  <div className="input-group">
-                    <label htmlFor="checkout-lastname" className="input-label">
-                      Last Name
-                    </label>
-                    <input
-                      id="checkout-lastname"
-                      type="text"
-                      className="input"
-                      value={lastName}
-                      disabled={busy}
-                      onChange={(e) => setLastName(e.target.value)}
-                    />
-                  </div>
-                  <div className="input-group">
-                    <label htmlFor="checkout-email" className="input-label">
-                      Receipt Email
-                    </label>
-                    <input
-                      id="checkout-email"
-                      type="email"
-                      className="input"
-                      value={buyerEmail}
-                      disabled={busy}
-                      onChange={(e) => setBuyerEmail(e.target.value)}
-                    />
-                  </div>
-                  <div className="input-group">
-                    <label htmlFor="checkout-phone" className="input-label">
-                      Phone Number
-                    </label>
-                    <input
-                      id="checkout-phone"
-                      type="tel"
-                      className="input"
-                      placeholder="+855 12 345 678"
-                      value={buyerPhone}
-                      disabled={busy}
-                      onChange={(e) => setBuyerPhone(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#53665E]">
-                    <span>Select Payment Method</span>
-                    <span className="text-[#055E7C]">We accept KHQR &amp; Cards</span>
-                  </div>
-
-                  <button
-                    type="button"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="input-group">
+                  <label htmlFor="checkout-firstname" className="input-label">
+                    First Name
+                  </label>
+                  <input
+                    id="checkout-firstname"
+                    type="text"
+                    className="input"
+                    value={firstName}
                     disabled={busy}
-                    onClick={handleStartPayWayCheckout}
-                    aria-label={`Pay with ABA PayWay (${formatCurrency(order.totalAmount)})`}
-                    className="group w-full text-left bg-white hover:bg-[#F8FBFA] border border-[#D8E3DE] hover:border-[#055E7C] rounded-2xl p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(5,46,37,0.05)] hover:shadow-[0_6px_18px_rgba(5,94,124,0.12)] transition-all flex items-center justify-between gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#055E7C] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      <AbaKhqrMark />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[15px] font-extrabold text-[#0F172A] tracking-tight">
-                            {checkoutState === 'preparing'
-                              ? 'Preparing Secure Request...'
-                              : checkoutState === 'plugin-loading'
-                                ? 'Loading ABA PayWay...'
-                                : checkoutState === 'launching'
-                                  ? 'Opening PayWay Modal...'
-                                  : checkoutState === 'verifying'
-                                    ? 'Verifying Payment...'
-                                    : 'ABA KHQR'}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-[#EBF6F9] text-[#055E7C] text-[10px] font-bold uppercase tracking-wide">
-                            ABA PayWay
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#64748B] mt-0.5 leading-snug">
-                          Scan to pay with any banking app, ABA PAY, or Card
-                        </p>
+                    onChange={(e) => setFirstName(e.target.value)}
+                  />
+                </div>
+                <div className="input-group">
+                  <label htmlFor="checkout-lastname" className="input-label">
+                    Last Name
+                  </label>
+                  <input
+                    id="checkout-lastname"
+                    type="text"
+                    className="input"
+                    value={lastName}
+                    disabled={busy}
+                    onChange={(e) => setLastName(e.target.value)}
+                  />
+                </div>
+                <div className="input-group">
+                  <label htmlFor="checkout-email" className="input-label">
+                    Receipt Email
+                  </label>
+                  <input
+                    id="checkout-email"
+                    type="email"
+                    className="input"
+                    value={buyerEmail}
+                    disabled={busy}
+                    onChange={(e) => setBuyerEmail(e.target.value)}
+                  />
+                </div>
+                <div className="input-group">
+                  <label htmlFor="checkout-phone" className="input-label">
+                    Phone Number
+                  </label>
+                  <input
+                    id="checkout-phone"
+                    type="tel"
+                    className="input"
+                    placeholder="+855 12 345 678"
+                    value={buyerPhone}
+                    disabled={busy}
+                    onChange={(e) => setBuyerPhone(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-1">
+                <span className="text-xs font-semibold text-[#53665E]">
+                  Payment Method
+                </span>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleStartPayWayCheckout}
+                  aria-label={`Pay with ABA PayWay (${formatCurrency(order.totalAmount)})`}
+                  className="group w-full text-left bg-white hover:bg-[#FAFCFA] border border-[#DCE5E0] hover:border-[#055E7C] rounded-2xl p-3.5 shadow-[0_1px_4px_rgba(5,46,37,0.04)] hover:shadow-[0_6px_16px_rgba(5,94,124,0.10)] transition-all flex items-center justify-between gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#055E7C] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <AbaKhqrMark />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[15px] font-bold text-[#0F172A] tracking-tight">
+                        {checkoutState === 'preparing'
+                          ? 'Preparing Request...'
+                          : checkoutState === 'plugin-loading'
+                            ? 'Loading PayWay...'
+                            : checkoutState === 'launching'
+                              ? 'Opening PayWay...'
+                              : checkoutState === 'verifying'
+                                ? 'Verifying Payment...'
+                                : 'ABA KHQR'}
                       </div>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-2">
-                      <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-[#F1F6F4] group-hover:bg-[#E6F4F7] text-xs font-bold text-[#052E25] group-hover:text-[#055E7C] tabular-nums transition-colors">
-                        {formatCurrency(order.totalAmount)}
-                      </span>
-                      {busy ? (
-                        <Loader2 size={18} className="animate-spin text-[#055E7C]" />
-                      ) : (
-                        <ChevronRight
-                          size={19}
-                          className="text-[#94A3B8] group-hover:text-[#055E7C] group-hover:translate-x-0.5 transition-all"
-                        />
-                      )}
-                    </div>
-                  </button>
-
-                  <div className="flex items-center justify-between flex-wrap gap-2 px-1 pt-0.5 text-[11px] text-[#64766D]">
-                    <span>Supported by ABA PayWay:</span>
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#055E7C]">
-                        ABA PAY
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#E1232E]">
-                        KHQR
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-[#DCE5E0] text-[#1E293B]">
-                        VISA / Cards
-                      </span>
+                      <p className="text-xs text-[#64748B] mt-0.5 leading-snug">
+                        Scan to pay with any banking app or card
+                      </p>
                     </div>
                   </div>
 
-                  {(checkoutState === 'pending' || activeTranId) && (
-                    <div className="flex flex-wrap gap-2">
-                      {paywaySession && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm flex-1"
-                          disabled={busy}
-                          onClick={handleReopenModal}
-                        >
-                          <CreditCard size={14} />
-                          <span>Re-open ABA PayWay</span>
-                        </button>
-                      )}
-                      {activeTranId && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm flex-1"
-                          disabled={busy}
-                          onClick={() => verifyWithServer(activeTranId, false)}
-                        >
-                          <RefreshCw size={14} />
-                          <span>Verify Payment Status</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  <div className="shrink-0 flex items-center gap-2">
+                    <span className="text-sm font-bold text-[#052E25] group-hover:text-[#055E7C] tabular-nums transition-colors">
+                      {formatCurrency(order.totalAmount)}
+                    </span>
+                    {busy ? (
+                      <Loader2 size={17} className="animate-spin text-[#055E7C]" />
+                    ) : (
+                      <ChevronRight
+                        size={18}
+                        className="text-[#94A3B8] group-hover:text-[#055E7C] group-hover:translate-x-0.5 transition-all"
+                      />
+                    )}
+                  </div>
+                </button>
 
-                  {activeTranId && (
-                    <div className="text-[11px] text-[#53665E] font-mono bg-[#FAFCFA] border border-[#E3EBE5] rounded-lg px-3 py-2">
-                      Transaction ID: <strong>{activeTranId}</strong>
-                      {checkoutState === 'pending' && ' · Auto-checking confirmation...'}
-                    </div>
-                  )}
-                </div>
+                {(checkoutState === 'pending' || activeTranId) && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {paywaySession && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm flex-1"
+                        disabled={busy}
+                        onClick={handleReopenModal}
+                      >
+                        <CreditCard size={14} />
+                        <span>Re-open PayWay</span>
+                      </button>
+                    )}
+                    {activeTranId && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm flex-1"
+                        disabled={busy}
+                        onClick={() => verifyWithServer(activeTranId, false)}
+                      >
+                        <RefreshCw size={14} />
+                        <span>Verify Status</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {activeTranId && (
+                  <p className="text-[11px] text-[#64766D] font-mono pt-0.5">
+                    Ref: {activeTranId}
+                    {checkoutState === 'pending' && ' · Checking status...'}
+                  </p>
+                )}
               </div>
 
               <button
                 type="button"
-                className="btn btn-danger"
                 disabled={busy || cancelling}
                 onClick={() => setConfirmCancel(true)}
+                className="inline-flex items-center justify-center gap-1.5 self-center text-xs font-semibold text-[#B91C1C] hover:text-[#991B1B] hover:underline py-1 transition disabled:opacity-50 cursor-pointer"
               >
-                <XCircle size={15} />
-                <span>Cancel Reservation &amp; Release Seats</span>
+                <XCircle size={14} />
+                <span>Cancel Reservation</span>
               </button>
             </>
           ) : isPaid ? (
