@@ -65,7 +65,10 @@ export function MyAccountPage() {
       setCancelTarget(null);
       await loadOrders();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to cancel order.');
+      const msg = err instanceof ApiError ? err.message : 'Unable to cancel order.';
+      setCancelTarget(null);
+      setError(msg);
+      showToast(msg, { variant: 'error' });
     } finally {
       setCancelling(false);
     }
@@ -141,15 +144,29 @@ export function MyAccountPage() {
         </div>
       )}
 
-      {error && <AlertBanner variant="error" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          message={error}
+          action={
+            <button
+              type="button"
+              onClick={loadOrders}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
-      <h2 className="section-title" style={{ marginBottom: 14 }}>
+      <h2 className="section-title mb-3.5">
         Order History
       </h2>
 
       {loading ? (
         <Skeleton height={180} />
-      ) : orders.length === 0 ? (
+      ) : error && orders.length === 0 ? null : orders.length === 0 ? (
         <EmptyState
           icon={<Receipt size={24} />}
           title="No orders yet"
@@ -177,8 +194,12 @@ export function MyAccountPage() {
               {orders.map((ord) => {
                 const firstEvent = ord.items?.[0]?.ticketType?.event?.title || 'Event Order';
                 const hasUsedTicket = ord.tickets?.some((t) => t.status === 'USED');
+                const settledViaPayWay = ord.payments?.some(
+                  (p) => p.status === 'SUCCEEDED' && p.provider === 'PAYWAY',
+                );
                 const canCancel =
-                  ord.status === 'PENDING' || (ord.status === 'PAID' && !hasUsedTicket);
+                  ord.status === 'PENDING' ||
+                  (ord.status === 'PAID' && !hasUsedTicket && !settledViaPayWay);
 
                 return (
                   <tr key={ord.id}>

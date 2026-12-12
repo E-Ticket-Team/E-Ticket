@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Building2, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useGoogleAuth } from '@/hooks/useGoogleAuth';
@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/modern-stunning-sign-in';
 
 export function RegisterOrganizationPage() {
-  const { registerOrganization } = useAuth();
+  const { user, isAuthenticated, registerOrganization } = useAuth();
   const { googleEnabled, configChecked, googleLoading, startGoogleAuth } = useGoogleAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -27,6 +27,18 @@ export function RegisterOrganizationPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (isAuthenticated && user) {
+    const dest =
+      user.role === 'ADMIN'
+        ? '/admin'
+        : user.role === 'ORGANIZER'
+          ? '/organizer'
+          : user.role === 'SCANNER'
+            ? '/scanner'
+            : '/events';
+    return <Navigate to={dest} replace />;
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

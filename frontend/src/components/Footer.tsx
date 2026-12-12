@@ -24,16 +24,19 @@ interface FooterNavItem {
 export function Footer() {
   const { user, isAuthenticated } = useAuth();
   const canOrganize = user?.role === 'ORGANIZER' || user?.role === 'ADMIN';
+  const isScanner = user?.role === 'SCANNER';
 
   const discoverLinks: FooterNavItem[] = [
     { label: 'Home', to: '/' },
     { label: 'Browse Events', to: '/events', pulse: true },
-    ...(isAuthenticated && user?.role !== 'SCANNER'
+    ...(isAuthenticated && !isScanner
       ? [
           { label: 'My Ticket Wallet', to: '/my-tickets' },
           { label: 'Order History', to: '/my-account' },
         ]
-      : [{ label: 'Member Sign In', to: '/login' }]),
+      : isScanner
+        ? [{ label: 'Gate Scanner', to: '/scanner' }]
+        : [{ label: 'Member Sign In', to: '/login' }]),
   ];
 
   const platformLinks: FooterNavItem[] = [
@@ -75,8 +78,8 @@ export function Footer() {
     { icon: <CalendarDays size={18} />, label: 'Home Discovery', to: '/' },
     {
       icon: <QrCode size={18} />,
-      label: canOrganize ? 'Gate Scanner Studio' : 'My Tickets',
-      to: canOrganize ? '/organizer/scanner' : '/my-tickets',
+      label: canOrganize ? 'Gate Scanner Studio' : isScanner ? 'Gate Scanner' : 'My Tickets',
+      to: canOrganize ? '/organizer/scanner' : isScanner ? '/scanner' : '/my-tickets',
     },
     {
       icon: <ShieldCheck size={18} />,
@@ -85,8 +88,8 @@ export function Footer() {
     },
     {
       icon: <Globe size={18} />,
-      label: isAuthenticated ? 'My Account' : 'Sign In',
-      to: isAuthenticated ? '/my-account' : '/login',
+      label: isAuthenticated && !isScanner ? 'My Account' : isScanner ? 'Inspect Ticket' : 'Sign In',
+      to: isAuthenticated && !isScanner ? '/my-account' : isScanner ? '/tickets' : '/login',
     },
   ];
 

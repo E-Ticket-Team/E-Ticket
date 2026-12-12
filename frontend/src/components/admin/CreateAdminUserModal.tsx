@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { UserPlus, X } from 'lucide-react';
 import type { Role } from '../../types/api';
 import { AlertBanner } from '../AlertBanner';
@@ -36,6 +36,22 @@ export function CreateAdminUserModal({
   const [organizationName, setOrganizationName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [role, setRole] = useState<Role>('ORGANIZER');
+
+  useEffect(() => {
+    if (!open) {
+      document.body.style.overflow = '';
+      return;
+    }
+    document.body.style.overflow = 'hidden';
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !creating) onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, creating, onClose]);
 
   if (!open) return null;
 

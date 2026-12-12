@@ -100,6 +100,13 @@ export function AdminDashboardPage({
   const [updatingEventId, setUpdatingEventId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EventItem | null>(null);
   const [deletingEvent, setDeletingEvent] = useState(false);
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    user: AdminUserRow;
+    nextRole: Role;
+  } | null>(null);
+  const [updatingRole, setUpdatingRole] = useState(false);
+  const [pendingToggleUser, setPendingToggleUser] = useState<AdminUserRow | null>(null);
+  const [togglingUser, setTogglingUser] = useState(false);
 
   // Users Directory state
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -277,33 +284,53 @@ export function AdminDashboardPage({
     showToast('Platform data refreshed.', { variant: 'info' });
   }
 
-  async function handleRoleChange(targetId: string, nextRole: Role) {
+  async function handleConfirmRoleChange() {
+    if (!pendingRoleChange) return;
     try {
-      const updated = await adminService.updateUser(targetId, { role: nextRole });
-      setUsers((prev) => prev.map((u) => (u.id === targetId ? { ...u, ...updated } : u)));
-      showToast(`Updated ${updated.email} role to ${nextRole}.`, { variant: 'success' });
+      setUpdatingRole(true);
+      const updated = await adminService.updateUser(pendingRoleChange.user.id, {
+        role: pendingRoleChange.nextRole,
+      });
+      setUsers((prev) =>
+        prev.map((u) => (u.id === pendingRoleChange.user.id ? { ...u, ...updated } : u)),
+      );
+      showToast(`Updated ${updated.email} role to ${pendingRoleChange.nextRole}.`, {
+        variant: 'success',
+      });
+      setPendingRoleChange(null);
       loadOverview();
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to update role.', {
         variant: 'error',
       });
+      setPendingRoleChange(null);
+    } finally {
+      setUpdatingRole(false);
     }
   }
 
-  async function handleToggleActive(target: AdminUserRow) {
+  async function handleConfirmToggleActive() {
+    if (!pendingToggleUser) return;
     try {
-      const updated = await adminService.updateUser(target.id, {
-        isActive: !target.isActive,
+      setTogglingUser(true);
+      const updated = await adminService.updateUser(pendingToggleUser.id, {
+        isActive: !pendingToggleUser.isActive,
       });
-      setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, ...updated } : u)));
+      setUsers((prev) =>
+        prev.map((u) => (u.id === pendingToggleUser.id ? { ...u, ...updated } : u)),
+      );
       showToast(
         `${updated.email} is now ${updated.isActive ? 'ACTIVE' : 'SUSPENDED'}.`,
         { variant: 'info' },
       );
+      setPendingToggleUser(null);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Failed to update status.', {
         variant: 'error',
       });
+      setPendingToggleUser(null);
+    } finally {
+      setTogglingUser(false);
     }
   }
 
@@ -563,11 +590,26 @@ export function AdminDashboardPage({
         </div>
       }
     >
-      {error && <AlertBanner variant="error" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          message={error}
+          action={
+            <button
+              type="button"
+              onClick={refreshActiveTab}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {tab === 'overview' && (
         <AdminOverviewTab
           overview={overview}
+          overviewLoading={overviewLoading}
           pendingOrdersCount={pendingOrdersCount}
           checkInPercent={checkInPercent}
           donutMode={donutMode}
@@ -644,8 +686,13 @@ export function AdminDashboardPage({
             setCreateUserError(null);
             setCreateUserOpen(true);
           }}
-          onRoleChange={handleRoleChange}
-          onToggleActive={handleToggleActive}
+          onRoleChange={(userId, nextRole) => {
+            const target = users.find((u) => u.id === userId);
+            if (target && target.role !== nextRole) {
+              setPendingRoleChange({ user: target, nextRole });
+            }
+          }}
+          onToggleActive={(target) => setPendingToggleUser(target)}
         />
       )}
 
@@ -709,6 +756,40 @@ export function AdminDashboardPage({
         busy={deletingEvent}
         onConfirm={handleConfirmDeleteEvent}
         onCancel={() => !deletingEvent && setDeleteTarget(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingRoleChange)}
+        title="Change User Role?"
+        confirmTone="primary"
+        message={
+          pendingRoleChange
+            ? `Change ${pendingRoleChange.user.email} from ${pendingRoleChange.user.role} to ${pendingRoleChange.nextRole}? This immediately changes workspace permissions.`
+            : ''
+        }
+        confirmLabel={
+          pendingRoleChange ? `Set Role: ${pendingRoleChange.nextRole}` : 'Update Role'
+        }
+        busy={updatingRole}
+        onConfirm={handleConfirmRoleChange}
+        onCancel={() => !updatingRole && setPendingRoleChange(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingToggleUser)}
+        title={pendingToggleUser?.isActive ? 'Suspend User Account?' : 'Activate User Account?'}
+        confirmTone={pendingToggleUser?.isActive ? 'danger' : 'primary'}
+        message={
+          pendingToggleUser
+            ? pendingToggleUser.isActive
+              ? `Suspend ${pendingToggleUser.email}? They will immediately lose sign-in and workspace access.`
+              : `Re-activate ${pendingToggleUser.email} and restore their workspace access?`
+            : ''
+        }
+        confirmLabel={pendingToggleUser?.isActive ? 'Suspend Account' : 'Activate Account'}
+        busy={togglingUser}
+        onConfirm={handleConfirmToggleActive}
+        onCancel={() => !togglingUser && setPendingToggleUser(null)}
       />
 
       <CreateAdminUserModal

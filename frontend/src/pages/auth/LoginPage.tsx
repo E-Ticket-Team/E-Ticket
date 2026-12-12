@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useGoogleAuth } from '@/hooks/useGoogleAuth';
@@ -37,31 +37,48 @@ const DEMO_ROLE_ACCOUNTS: DemoAccountOption[] = import.meta.env.DEV
     ]
   : [];
 
+function getRoleLandingRoute(role: UserProfile['role']): string {
+  if (role === 'ORGANIZER') return '/organizer';
+  if (role === 'SCANNER') return '/scanner';
+  if (role === 'ADMIN') return '/admin';
+  return '/events';
+}
+
 export function LoginPage() {
-  const { login } = useAuth();
+  const { user: currentUser, isAuthenticated, login } = useAuth();
   const { googleEnabled, configChecked, googleLoading, startGoogleAuth } = useGoogleAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname;
+  const fromLocation = (
+    location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
+  )?.from;
+  const from = fromLocation?.pathname
+    ? `${fromLocation.pathname}${fromLocation.search ?? ''}${fromLocation.hash ?? ''}`
+    : undefined;
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (isAuthenticated && currentUser) {
+    const dest =
+      from && !from.startsWith('/login')
+        ? from
+        : getRoleLandingRoute(currentUser.role);
+    return <Navigate to={dest} replace />;
+  }
 
   function redirectAfterLogin(user: UserProfile) {
     showToast(`Welcome back, ${user.firstName || user.organizationName || user.email}!`, {
       variant: 'success',
     });
 
-    if (from && from !== '/login') {
+    if (from && !from.startsWith('/login')) {
       navigate(from, { replace: true });
       return;
     }
 
-    if (user.role === 'ORGANIZER') navigate('/organizer', { replace: true });
-    else if (user.role === 'SCANNER') navigate('/scanner', { replace: true });
-    else if (user.role === 'ADMIN') navigate('/admin', { replace: true });
-    else navigate('/events', { replace: true });
+    navigate(getRoleLandingRoute(user.role), { replace: true });
   }
 
   async function handleEmailSignIn(email: string, password: string) {

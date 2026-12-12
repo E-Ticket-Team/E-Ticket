@@ -1691,6 +1691,103 @@ describe('Frontend Components & Role-Based UI', () => {
       });
     });
   });
+
+  it('shows SCANNER-only navigation without customer wallet links and confirms Admin role changes', async () => {
+    const scannerUser: UserProfile = {
+      ...sampleCustomer,
+      id: 'u-scanner-nav',
+      email: 'scanner@eticket.com',
+      role: 'SCANNER',
+    };
+
+    const { unmount } = render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: scannerUser, isAuthenticated: true })}>
+          <MemoryRouter>
+            <Navbar />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Gate Scanner' })).toHaveAttribute('href', '/scanner');
+    expect(screen.queryByRole('link', { name: 'My Tickets' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Account' })).not.toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(adminService, 'getOverview').mockResolvedValue({
+      users: {
+        total: 2,
+        byRole: { ADMIN: 1, ORGANIZER: 1, SCANNER: 0, CUSTOMER: 0 },
+      },
+      events: {
+        total: 1,
+        published: 1,
+        draft: 0,
+        cancelled: 0,
+        completed: 0,
+        remainingCapacity: 100,
+      },
+      orders: {
+        total: 0,
+        paid: 0,
+        pending: 0,
+        cancelled: 0,
+        expired: 0,
+        refunded: 0,
+        grossVolume: '0.00',
+        netVolume: '0.00',
+      },
+      tickets: { totalIssued: 0, valid: 0, checkedIn: 0, cancelled: 0 },
+      salesOverTime: [],
+    });
+    vi.spyOn(adminService, 'listOrders').mockResolvedValue({
+      items: [],
+      meta: { total: 0, page: 1, limit: 8, totalPages: 1 },
+    });
+    vi.spyOn(adminService, 'listUsers').mockResolvedValue({
+      items: [{ ...sampleOrganizer, _count: { events: 2, orders: 0 } }],
+      meta: { total: 1, page: 1, limit: 15, totalPages: 1 },
+    });
+    const updateUserSpy = vi.spyOn(adminService, 'updateUser').mockResolvedValue({
+      ...sampleOrganizer,
+      role: 'SCANNER',
+    });
+
+    const adminActor: UserProfile = {
+      ...sampleCustomer,
+      id: 'u-admin-confirm',
+      email: 'admin@eticket.com',
+      role: 'ADMIN',
+    };
+
+    render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: adminActor, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/admin']}>
+            <AdminDashboardPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^users & roles/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Role for organizer@eticket.com')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Role for organizer@eticket.com'), {
+      target: { value: 'SCANNER' },
+    });
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(updateUserSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /set role: scanner/i }));
+    await waitFor(() => {
+      expect(updateUserSpy).toHaveBeenCalledWith(sampleOrganizer.id, { role: 'SCANNER' });
+    });
+  });
 });
 
 afterEach(() => {

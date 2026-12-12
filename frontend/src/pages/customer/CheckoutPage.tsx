@@ -103,6 +103,14 @@ const STATE_LABELS: Record<PayWayCheckoutState, { label: string; className: stri
   error: { label: 'Notice', className: 'badge badge-danger' },
 };
 
+function generateIdempotencyKey(orderId?: string): string {
+  const unique =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `payway-${orderId ?? 'ord'}-${unique}`;
+}
+
 export function CheckoutPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const [searchParams] = useSearchParams();
@@ -144,8 +152,8 @@ export function CheckoutPage() {
   const [buyerPhone, setBuyerPhone] = useState('');
   const contactHydratedRef = useRef(false);
 
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(
-    () => `payway-${orderId ?? 'ord'}-${crypto.randomUUID()}`,
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    generateIdempotencyKey(orderId),
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -225,12 +233,12 @@ export function CheckoutPage() {
           cleanupContainers();
           setCheckoutState('declined');
           setPayError(result.message);
-          setIdempotencyKey(`payway-${orderId}-${crypto.randomUUID()}`);
+          setIdempotencyKey(generateIdempotencyKey(orderId));
         } else if (result.verificationStatus === 'CANCELLED') {
           cleanupContainers();
           setCheckoutState('cancelled');
           if (!silent) setPayError(result.message);
-          setIdempotencyKey(`payway-${orderId}-${crypto.randomUUID()}`);
+          setIdempotencyKey(generateIdempotencyKey(orderId));
         } else {
           setCheckoutState('pending');
         }
@@ -331,9 +339,21 @@ export function CheckoutPage() {
     }
   }, [order, paywayReturn, paywayCancel, queryTranId, verifyWithServer]);
 
+  const pollingReservationExpired =
+    order?.status === 'EXPIRED' ||
+    (order?.status === 'PENDING' &&
+      Boolean(order.expiresAt) &&
+      new Date(order.expiresAt!).getTime() <= nowMs);
+
   // Background polling while awaiting ABA PayWay confirmation
   useEffect(() => {
-    if (checkoutState !== 'pending' || order?.status !== 'PENDING') return;
+    if (
+      checkoutState !== 'pending' ||
+      order?.status !== 'PENDING' ||
+      pollingReservationExpired
+    ) {
+      return;
+    }
     const latestTranId =
       paywaySession?.tranId ||
       order.payments?.find((p) => p.provider === 'PAYWAY' && p.tranId)?.tranId ||
@@ -345,7 +365,14 @@ export function CheckoutPage() {
     }, 4000);
 
     return () => window.clearInterval(timer);
-  }, [checkoutState, order?.status, order?.payments, paywaySession?.tranId, verifyWithServer]);
+  }, [
+    checkoutState,
+    order?.status,
+    order?.payments,
+    pollingReservationExpired,
+    paywaySession?.tranId,
+    verifyWithServer,
+  ]);
 
   async function handleStartPayWayCheckout() {
     if (!order) return;
@@ -368,7 +395,7 @@ export function CheckoutPage() {
       );
       setOrder(prepared.order);
       setPaywaySession(prepared);
-      setIdempotencyKey(`payway-${order.id}-${crypto.randomUUID()}`);
+      setIdempotencyKey(generateIdempotencyKey(order.id));
     } catch (err) {
       shouldLaunchRef.current = false;
       const msg =
@@ -431,7 +458,16 @@ export function CheckoutPage() {
           <ArrowLeft size={16} />
           <span>Back to Events</span>
         </Link>
-        <AlertBanner variant="error" title="Order Unavailable" message={error || 'Order not found.'} />
+        <AlertBanner
+          variant="error"
+          title="Order Unavailable"
+          message={error || 'Order not found.'}
+          action={
+            <button type="button" onClick={loadOrder} className="btn btn-secondary btn-sm">
+              Retry
+            </button>
+          }
+        />
       </div>
     );
   }

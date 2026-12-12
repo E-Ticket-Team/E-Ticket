@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -27,7 +27,7 @@ import {
 import { AlertBanner } from '../components/AlertBanner';
 import { EmptyState } from '../components/EmptyState';
 import { EventCard } from '../components/EventCard';
-import { EventCardSkeletonGrid } from '../components/common/Skeleton';
+import { EventCardSkeletonGrid, Skeleton } from '../components/common/Skeleton';
 
 export function HomePage() {
   const { user } = useAuth();
@@ -44,46 +44,45 @@ export function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [heroImgError, setHeroImgError] = useState(false);
 
+  const loadHomeData = useCallback(async (isMounted?: () => boolean) => {
+    try {
+      setLoading(true);
+      const [evPage, cats] = await Promise.all([
+        eventsService.list({
+          page: 1,
+          limit: 6,
+          status: 'PUBLISHED',
+          sortBy: 'startDate',
+          sortOrder: 'asc',
+        }),
+        eventsService.getCategories(),
+      ]);
+      if (!isMounted || isMounted()) {
+        setEvents(evPage.items);
+        setTotalPublished(evPage.meta.total);
+        setCategories(cats);
+        setError(null);
+      }
+    } catch (err) {
+      if (!isMounted || isMounted()) {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to reach the backend API.',
+        );
+      }
+    } finally {
+      if (!isMounted || isMounted()) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
-
-    async function load() {
-      try {
-        setLoading(true);
-        const [evPage, cats] = await Promise.all([
-          eventsService.list({
-            page: 1,
-            limit: 6,
-            status: 'PUBLISHED',
-            sortBy: 'startDate',
-            sortOrder: 'asc',
-          }),
-          eventsService.getCategories(),
-        ]);
-        if (active) {
-          setEvents(evPage.items);
-          setTotalPublished(evPage.meta.total);
-          setCategories(cats);
-          setError(null);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof ApiError
-              ? err.message
-              : 'Unable to reach the backend API.',
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    load();
+    loadHomeData(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadHomeData]);
 
   useGSAP(
     () => {
@@ -320,25 +319,48 @@ export function HomePage() {
         {/* Hairline Marketplace Metrics Strip */}
         <div className="metrics-strip">
           <div className="metrics-strip-item">
-            <div className="metrics-strip-value tabular-nums">{totalPublished}</div>
+            <div className="metrics-strip-value tabular-nums">
+              {loading ? <Skeleton width={56} height={32} /> : totalPublished}
+            </div>
             <div className="metrics-strip-label">Published live events</div>
           </div>
           <div className="metrics-strip-item">
-            <div className="metrics-strip-value tabular-nums">{categories.length}</div>
+            <div className="metrics-strip-value tabular-nums">
+              {loading ? <Skeleton width={56} height={32} /> : categories.length}
+            </div>
             <div className="metrics-strip-label">Curated event categories</div>
           </div>
           <div className="metrics-strip-item">
-            <div className="metrics-strip-value tabular-nums">{totalTiers}</div>
+            <div className="metrics-strip-value tabular-nums">
+              {loading ? <Skeleton width={56} height={32} /> : totalTiers}
+            </div>
             <div className="metrics-strip-label">Active ticket pricing tiers</div>
           </div>
           <div className="metrics-strip-item">
-            <div className="metrics-strip-value tabular-nums">{totalTicketsLeft}</div>
+            <div className="metrics-strip-value tabular-nums">
+              {loading ? <Skeleton width={56} height={32} /> : totalTicketsLeft}
+            </div>
             <div className="metrics-strip-label">Seats ready to reserve</div>
           </div>
         </div>
       </section>
 
-      {error && <AlertBanner variant="error" title="Backend Connection Issue" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          title="Backend Connection Issue"
+          message={error}
+          action={
+            <button
+              type="button"
+              onClick={() => loadHomeData()}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {/* Upcoming Events Grid */}
       <section ref={eventsSectionRef}>
@@ -382,7 +404,7 @@ export function HomePage() {
 
         {loading ? (
           <EventCardSkeletonGrid count={6} />
-        ) : events.length === 0 ? (
+        ) : error ? null : events.length === 0 ? (
           <EmptyState
             icon={<Ticket size={24} />}
             title="No published events yet"

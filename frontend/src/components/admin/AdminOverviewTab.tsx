@@ -13,6 +13,7 @@ import type { AdminTab, DonutMode } from './admin.constants';
 
 interface AdminOverviewTabProps {
   overview: AdminOverviewData | null;
+  overviewLoading?: boolean;
   pendingOrdersCount: number;
   checkInPercent: number;
   donutMode: DonutMode;
@@ -46,6 +47,7 @@ interface AdminOverviewTabProps {
 
 export function AdminOverviewTab({
   overview,
+  overviewLoading = false,
   pendingOrdersCount,
   checkInPercent,
   donutMode,
@@ -72,7 +74,7 @@ export function AdminOverviewTab({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <DashboardKpiCard
           label="Total Users"
-          value={overview?.users.total ?? 0}
+          value={overviewLoading && !overview ? '...' : (overview?.users.total ?? 0)}
           deltaText={`${overview?.users.byRole.ORGANIZER ?? 0} org · ${overview?.users.byRole.CUSTOMER ?? 0} buyers`}
           deltaTone="neutral"
           icon={<Users size={17} />}
@@ -81,7 +83,7 @@ export function AdminOverviewTab({
         />
         <DashboardKpiCard
           label="System Events"
-          value={overview?.events.total ?? 0}
+          value={overviewLoading && !overview ? '...' : (overview?.events.total ?? 0)}
           deltaText={`${overview?.events.published ?? 0} live · ${overview?.events.draft ?? 0} draft`}
           deltaTone="positive"
           icon={<CalendarDays size={17} />}
@@ -90,7 +92,7 @@ export function AdminOverviewTab({
         />
         <DashboardKpiCard
           label="Net Platform Volume"
-          value={formatCurrency(overview?.orders.netVolume ?? 0)}
+          value={overviewLoading && !overview ? '...' : formatCurrency(overview?.orders.netVolume ?? 0)}
           deltaText={`${overview?.orders.paid ?? 0} paid · ${pendingOrdersCount} pending`}
           deltaTone="positive"
           icon={<DollarSign size={17} />}
@@ -99,7 +101,7 @@ export function AdminOverviewTab({
         />
         <DashboardKpiCard
           label="Tickets Issued"
-          value={overview?.tickets.totalIssued ?? 0}
+          value={overviewLoading && !overview ? '...' : (overview?.tickets.totalIssued ?? 0)}
           deltaText={`${overview?.tickets.checkedIn ?? 0} checked in (${checkInPercent}%)`}
           deltaTone={checkInPercent >= 20 ? 'positive' : 'warning'}
           icon={<Ticket size={17} />}

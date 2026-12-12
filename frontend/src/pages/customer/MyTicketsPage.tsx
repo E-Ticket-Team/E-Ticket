@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarDays, Ticket } from 'lucide-react';
 import { useGSAP } from '../../animations/gsap';
@@ -19,29 +19,30 @@ export function MyTicketsPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
+  const loadMyTickets = useCallback(async (isMounted?: () => boolean) => {
+    try {
+      setLoading(true);
+      const data = await ticketsService.getMyTickets();
+      if (!isMounted || isMounted()) {
+        setTickets(data);
+        setError(null);
+      }
+    } catch (err) {
+      if (!isMounted || isMounted()) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load your tickets.');
+      }
+    } finally {
+      if (!isMounted || isMounted()) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
-    async function load() {
-      try {
-        setLoading(true);
-        const data = await ticketsService.getMyTickets();
-        if (active) {
-          setTickets(data);
-          setError(null);
-        }
-      } catch (err) {
-        if (active) {
-          setError(err instanceof ApiError ? err.message : 'Unable to load your tickets.');
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    load();
+    loadMyTickets(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadMyTickets]);
 
   const visibleTickets = useMemo(() => {
     if (statusFilter === 'ALL') return tickets;
@@ -83,14 +84,29 @@ export function MyTicketsPage() {
         }
       />
 
-      {error && <AlertBanner variant="error" title="Could not load tickets" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          title="Could not load tickets"
+          message={error}
+          action={
+            <button
+              type="button"
+              onClick={() => loadMyTickets()}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {loading ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="flex flex-col gap-4">
           <Skeleton height={220} />
           <Skeleton height={220} />
         </div>
-      ) : visibleTickets.length === 0 ? (
+      ) : error ? null : visibleTickets.length === 0 ? (
         <EmptyState
           icon={<Ticket size={26} />}
           title={tickets.length === 0 ? 'No tickets issued yet' : 'No matching tickets'}
