@@ -26,7 +26,6 @@ import {
   PaymentWebhookDto,
   ProcessPaymentDto,
 } from './dto/process-payment.dto';
-import { KHQRPaymentProvider } from './providers/khqr-payment.provider';
 import { MockPaymentProvider } from './providers/mock-payment.provider';
 import {
   PaymentExecutionResult,
@@ -46,7 +45,6 @@ export class PaymentsService {
     private readonly configService: ConfigService,
     private readonly ordersService: OrdersService,
     mockProvider: MockPaymentProvider,
-    khqrProvider: KHQRPaymentProvider,
   ) {
     this.qrSigningSecret =
       this.configService.get<string>('jwt.qrSigningSecret') ||
@@ -62,7 +60,6 @@ export class PaymentsService {
 
     this.providers = new Map<PaymentProvider, PaymentProviderStrategy>([
       [PaymentProvider.MOCK, mockProvider],
-      [PaymentProvider.KHQR, khqrProvider],
     ]);
   }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { prefersReducedMotion as checkReducedMotion } from '@/animations/reduced-motion';
 import { cn } from '@/lib/utils';
 
 export const TextHoverEffect = ({
@@ -18,7 +18,7 @@ export const TextHoverEffect = ({
   const [cursor, setCursor] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
   const [maskPosition, setMaskPosition] = useState({ cx: '50%', cy: '50%' });
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = checkReducedMotion();
 
   useEffect(() => {
     if (svgRef.current) {
@@ -67,17 +67,19 @@ export const TextHoverEffect = ({
           )}
         </linearGradient>
 
-        <motion.radialGradient
+        <radialGradient
           id="eticketRevealMask"
           gradientUnits="userSpaceOnUse"
           r="24%"
-          initial={{ cx: '50%', cy: '50%' }}
-          animate={maskPosition}
-          transition={{ duration: duration ?? 0, ease: 'easeOut' }}
+          cx={maskPosition.cx}
+          cy={maskPosition.cy}
+          style={{
+            transition: `cx ${duration ?? 0.15}s ease-out, cy ${duration ?? 0.15}s ease-out`,
+          }}
         >
           <stop offset="0%" stopColor="white" />
           <stop offset="100%" stopColor="black" />
-        </motion.radialGradient>
+        </radialGradient>
         <mask id="eticketTextMask">
           <rect
             x="0"
@@ -104,30 +106,22 @@ export const TextHoverEffect = ({
         {text}
       </text>
 
-      <motion.text
+      <text
         x="50%"
         y="52%"
         textAnchor="middle"
         dominantBaseline="middle"
         strokeWidth="0.45"
-        style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
-        className="fill-transparent stroke-[#10B981]/65 text-7xl font-extrabold tracking-tight"
-        initial={
-          prefersReducedMotion
-            ? { strokeDashoffset: 0, strokeDasharray: 1000 }
-            : { strokeDashoffset: 1000, strokeDasharray: 1000 }
-        }
-        animate={{
-          strokeDashoffset: 0,
+        style={{
+          fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif",
           strokeDasharray: 1000,
+          strokeDashoffset: 0,
+          transition: prefersReducedMotion ? undefined : 'stroke-dashoffset 3.2s ease-in-out',
         }}
-        transition={{
-          duration: prefersReducedMotion ? 0 : 3.2,
-          ease: 'easeInOut',
-        }}
+        className="fill-transparent stroke-[#10B981]/65 text-7xl font-extrabold tracking-tight"
       >
         {text}
-      </motion.text>
+      </text>
 
       <text
         x="50%"

@@ -7,6 +7,5 @@ import { OrganizerService } from './organizer.service';
   imports: [AuthModule],
   controllers: [OrganizerController],
   providers: [OrganizerService],
-  exports: [OrganizerService],
 })
 export class OrganizerModule {}

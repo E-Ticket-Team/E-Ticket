@@ -91,7 +91,7 @@ export function TicketLookupPage() {
           Retrieving ticket pass...
         </div>
       ) : ticket ? (
-        <TicketPassCard ticket={ticket} showValidateButton={false} />
+        <TicketPassCard ticket={ticket} />
       ) : !error ? (
         <EmptyState
           icon={<Ticket size={24} />}

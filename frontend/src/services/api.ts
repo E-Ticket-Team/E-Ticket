@@ -1,7 +1,6 @@
 import type {
   ApiErrorEnvelope,
   ApiSuccessEnvelope,
-  HealthResponse,
 } from '../types/api';
 
 const RAW_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
@@ -95,11 +94,3 @@ export async function apiRequest<T>(
 
   return parsed as T;
 }
-
-export const healthApi = {
-  getHealth(): Promise<HealthResponse> {
-    return apiRequest<HealthResponse>(`${BASE_URL}/health`, {
-      skipUnauthorizedCallback: true,
-    });
-  },
-};

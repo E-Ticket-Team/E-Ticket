@@ -1,6 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import {
   ArrowRight,
   BarChart3,
@@ -14,38 +13,85 @@ import {
   Ticket,
   Users,
 } from 'lucide-react';
+import { prefersReducedMotion as checkReducedMotion } from '@/animations/reduced-motion';
 import { useAuth } from '@/hooks/useAuth';
+
+function sectionScrollProgress(el: HTMLElement | null): number {
+  if (!el || typeof window === 'undefined') return 0;
+  const rect = el.getBoundingClientRect();
+  const vh = window.innerHeight || 800;
+  const total = rect.height + vh;
+  if (total <= 0) return 0;
+  return Math.min(1, Math.max(0, (vh - rect.top) / total));
+}
 
 export function OrganizationLandingPage() {
   const { user } = useAuth();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = checkReducedMotion();
 
-  const heroParallaxRef = useRef<HTMLDivElement | null>(null);
-  const passParallaxRef = useRef<HTMLDivElement | null>(null);
-  const gridParallaxRef = useRef<HTMLDivElement | null>(null);
+  const heroParallaxRef = useRef<HTMLElement | null>(null);
+  const passParallaxRef = useRef<HTMLElement | null>(null);
+  const gridParallaxRef = useRef<HTMLElement | null>(null);
 
-  const { scrollYProgress: heroProgress } = useScroll({
-    target: heroParallaxRef,
-    offset: ['start start', 'end start'],
+  const [offsets, setOffsets] = useState({
+    heroBackY: 0,
+    heroMainY: 0,
+    heroFloatY: 0,
+    passCardY: 0,
+    passLayerBgY: 0,
+    bentoLeftY: 0,
+    bentoRightY: 0,
   });
 
-  const { scrollYProgress: passProgress } = useScroll({
-    target: passParallaxRef,
-    offset: ['start end', 'end start'],
-  });
+  useEffect(() => {
+    if (prefersReducedMotion || typeof window === 'undefined') {
+      return;
+    }
 
-  const { scrollYProgress: gridProgress } = useScroll({
-    target: gridParallaxRef,
-    offset: ['start end', 'end start'],
-  });
+    let rafId = 0;
+    const updateOffsets = () => {
+      rafId = 0;
+      const heroRect = heroParallaxRef.current?.getBoundingClientRect();
+      const heroProgress = heroRect
+        ? Math.min(1, Math.max(0, -heroRect.top / Math.max(1, heroRect.height)))
+        : 0;
+      const passProgress = sectionScrollProgress(passParallaxRef.current);
+      const gridProgress = sectionScrollProgress(gridParallaxRef.current);
 
-  const heroBackY = useTransform(heroProgress, [0, 1], prefersReducedMotion ? [0, 0] : [0, 56]);
-  const heroMainY = useTransform(heroProgress, [0, 1], prefersReducedMotion ? [0, 0] : [0, -34]);
-  const heroFloatY = useTransform(heroProgress, [0, 1], prefersReducedMotion ? [0, 0] : [0, -78]);
-  const passCardY = useTransform(passProgress, [0, 1], prefersReducedMotion ? [0, 0] : [36, -36]);
-  const passLayerBgY = useTransform(passProgress, [0, 1], prefersReducedMotion ? [0, 0] : [-20, 24]);
-  const bentoLeftY = useTransform(gridProgress, [0, 1], prefersReducedMotion ? [0, 0] : [18, -18]);
-  const bentoRightY = useTransform(gridProgress, [0, 1], prefersReducedMotion ? [0, 0] : [34, -34]);
+      setOffsets({
+        heroBackY: heroProgress * 56,
+        heroMainY: heroProgress * -34,
+        heroFloatY: heroProgress * -78,
+        passCardY: 36 - passProgress * 72,
+        passLayerBgY: -20 + passProgress * 44,
+        bentoLeftY: 18 - gridProgress * 36,
+        bentoRightY: 34 - gridProgress * 68,
+      });
+    };
+
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateOffsets);
+      }
+    };
+
+    updateOffsets();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [prefersReducedMotion]);
+
+  const {
+    heroBackY,
+    heroMainY,
+    heroFloatY,
+    passCardY,
+    passLayerBgY,
+    bentoLeftY,
+    bentoRightY,
+  } = offsets;
 
   const canOrganize = user?.role === 'ORGANIZER' || user?.role === 'ADMIN';
   const createEventHref = canOrganize ? '/organizer/events/new' : '/register/organization';
@@ -64,11 +110,7 @@ export function OrganizationLandingPage() {
         />
 
         <div className="landing-hero-grid" style={{ gap: 40 }}>
-          <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: 'easeOut' }}
-          >
+          <div>
             <div className="eyebrow-label" style={{ marginBottom: 14 }}>
               <Building2 size={14} />
               <span>Universal E-Ticket Business Platform</span>
@@ -119,24 +161,21 @@ export function OrganizationLandingPage() {
                 <span>Guest &amp; member checkout</span>
               </span>
             </div>
-          </motion.div>
+          </div>
 
           {/* Multi-Layer Parallax Studio Showcase */}
           <div className="relative min-h-[370px] flex items-center justify-center py-4">
             {/* Background parallax frame */}
-            <motion.div
-              style={{ y: heroBackY }}
+            <div
+              style={{ transform: `translate3d(0, ${heroBackY}px, 0)` }}
               aria-hidden="true"
-              className="absolute inset-x-4 top-6 bottom-2 rounded-3xl bg-[#E7F5EE] border border-[#D5EDE1]"
+              className="absolute inset-x-4 top-6 bottom-2 rounded-3xl bg-[#E7F5EE] border border-[#D5EDE1] transition-transform duration-150 ease-out"
             />
 
             {/* Primary Forest Studio Telemetry Card */}
-            <motion.div
-              style={{ y: heroMainY }}
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.97 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.6, delay: 0.1 }}
-              className="relative z-10 w-full max-w-[440px] rounded-2xl bg-[#052E25] text-white p-6 border border-[#145C48] shadow-[0_24px_60px_rgba(5,46,37,0.24)]"
+            <div
+              style={{ transform: `translate3d(0, ${heroMainY}px, 0)` }}
+              className="relative z-10 w-full max-w-[440px] rounded-2xl bg-[#052E25] text-white p-6 border border-[#145C48] shadow-[0_24px_60px_rgba(5,46,37,0.24)] transition-transform duration-150 ease-out"
             >
               <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/15">
                 <div className="flex items-center gap-2.5">
@@ -188,12 +227,12 @@ export function OrganizationLandingPage() {
                   </span>
                 </div>
               </div>
-            </motion.div>
+            </div>
 
             {/* Foreground Floating Parallax Card */}
-            <motion.div
-              style={{ y: heroFloatY }}
-              className="hidden sm:flex items-center gap-3 absolute -bottom-3 -left-2 z-20 rounded-2xl bg-white border border-[#C8D6CD] px-4 py-3 shadow-[0_16px_38px_rgba(6,78,59,0.14)]"
+            <div
+              style={{ transform: `translate3d(0, ${heroFloatY}px, 0)` }}
+              className="hidden sm:flex items-center gap-3 absolute -bottom-3 -left-2 z-20 rounded-2xl bg-white border border-[#C8D6CD] px-4 py-3 shadow-[0_16px_38px_rgba(6,78,59,0.14)] transition-transform duration-150 ease-out"
             >
               <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#E7F5EE] text-[#087F5B]">
                 <ShieldCheck size={18} />
@@ -206,7 +245,7 @@ export function OrganizationLandingPage() {
                   Duplicate scans blocked at venue gates
                 </div>
               </div>
-            </motion.div>
+            </div>
           </div>
         </div>
 
@@ -233,12 +272,7 @@ export function OrganizationLandingPage() {
 
       {/* Moved & Upgraded How It Works Section with Scroll Parallax */}
       <section id="how-it-works" ref={passParallaxRef} className="feature-split">
-        <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.5 }}
-        >
+        <div>
           <div className="eyebrow-label" style={{ marginBottom: 10 }}>
             <span>How It Works</span>
           </div>
@@ -298,19 +332,19 @@ export function OrganizationLandingPage() {
               </div>
             </div>
           </div>
-        </motion.div>
+        </div>
 
         {/* Parallax Tactile Digital Pass Card */}
         <div className="relative py-4">
-          <motion.div
-            style={{ y: passLayerBgY }}
+          <div
+            style={{ transform: `translate3d(0, ${passLayerBgY}px, 0)` }}
             aria-hidden="true"
-            className="absolute inset-0 rounded-3xl bg-[#F1F6F1] border border-[#E3EBE5]"
+            className="absolute inset-0 rounded-3xl bg-[#F1F6F1] border border-[#E3EBE5] transition-transform duration-150 ease-out"
           />
 
-          <motion.div
-            style={{ y: passCardY }}
-            className="relative z-10 m-4 sm:m-6"
+          <div
+            style={{ transform: `translate3d(0, ${passCardY}px, 0)` }}
+            className="relative z-10 m-4 sm:m-6 transition-transform duration-150 ease-out"
           >
             <div
               style={{
@@ -386,7 +420,7 @@ export function OrganizationLandingPage() {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
 
@@ -410,7 +444,10 @@ export function OrganizationLandingPage() {
         </div>
 
         <div className="grid-2" style={{ alignItems: 'start' }}>
-          <motion.div style={{ y: bentoLeftY }} className="space-y-6">
+          <div
+            style={{ transform: `translate3d(0, ${bentoLeftY}px, 0)` }}
+            className="space-y-6 transition-transform duration-150 ease-out"
+          >
             <div className="card card-padded">
               <div className="flex items-center gap-3 mb-3">
                 <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#E7F5EE] text-[#087F5B]">
@@ -434,9 +471,12 @@ export function OrganizationLandingPage() {
                 Attendees can purchase tickets without logging in using just their name and email—receiving instant signed QR passes upon confirmation—or track everything in their Wallet.
               </p>
             </div>
-          </motion.div>
+          </div>
 
-          <motion.div style={{ y: bentoRightY }} className="space-y-6">
+          <div
+            style={{ transform: `translate3d(0, ${bentoRightY}px, 0)` }}
+            className="space-y-6 transition-transform duration-150 ease-out"
+          >
             <div className="card card-padded">
               <div className="flex items-center gap-3 mb-3">
                 <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#E7F5EE] text-[#087F5B]">
@@ -460,7 +500,7 @@ export function OrganizationLandingPage() {
                 Assign `SCANNER` accounts per event directly in Event Settings. Door staff validate tickets with mobile cameras or manual code lookup—zero duplicate entry possible.
               </p>
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
 

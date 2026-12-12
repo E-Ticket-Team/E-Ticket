@@ -8,6 +8,5 @@ import { AdminService } from './admin.service';
   imports: [AuthModule, OrdersModule],
   controllers: [AdminController],
   providers: [AdminService],
-  exports: [AdminService],
 })
 export class AdminModule {}

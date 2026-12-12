@@ -112,20 +112,6 @@ export class TicketsController {
     return this.ticketsService.getAuthorizedScannerEvents(user);
   }
 
-  @Get('validate')
-  @ApiOperation({ summary: 'Ticket validation endpoint information' })
-  getValidateInfo() {
-    return {
-      message:
-        'To validate a ticket, send an authenticated POST request with ticketCode or QR payload.',
-      method: 'POST',
-      endpoint: '/api/v1/tickets/validate',
-      example: {
-        ticketCode: 'TKT-2026-VIP-001',
-      },
-    };
-  }
-
   @Get(':code')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
