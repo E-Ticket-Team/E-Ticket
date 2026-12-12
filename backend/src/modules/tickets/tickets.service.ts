@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventStatus, Role, TicketStatus } from '@prisma/client';
+import { EventStatus, OrderStatus, Role, TicketStatus } from '@prisma/client';
 import {
   parseTicketInput,
   signTicketCredential,
@@ -359,6 +359,18 @@ export class TicketsService {
       if (ticket.ticketType.event.status === EventStatus.CANCELLED) {
         throw new BadRequestException(
           'This event has been cancelled and tickets are no longer valid',
+        );
+      }
+
+      if (ticket.ticketType.event.status === EventStatus.DRAFT) {
+        throw new BadRequestException(
+          'Tickets for draft events cannot be checked in at a live gate',
+        );
+      }
+
+      if (ticket.order?.status && ticket.order.status !== OrderStatus.PAID) {
+        throw new BadRequestException(
+          `Ticket order status is ${ticket.order.status}; only paid tickets are valid for entry`,
         );
       }
 

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
+import { OrderStatus, Role, TicketStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -100,4 +101,73 @@ export class AdminCreateUserDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+}
+
+export class AdminQueryOrdersDto {
+  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  page?: number = 1;
+
+  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @IsOptional()
+  limit?: number = 20;
+
+  @ApiPropertyOptional({ enum: OrderStatus })
+  @IsEnum(OrderStatus)
+  @IsOptional()
+  status?: OrderStatus;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(120)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  search?: string;
+}
+
+export class AdminQueryTicketsDto {
+  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  page?: number = 1;
+
+  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @IsOptional()
+  limit?: number = 20;
+
+  @ApiPropertyOptional({ enum: TicketStatus })
+  @IsEnum(TicketStatus)
+  @IsOptional()
+  status?: TicketStatus;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @MaxLength(120)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  search?: string;
+}
+
+export class AdminRefundOrderDto {
+  @ApiPropertyOptional({ example: 'Approved support refund' })
+  @IsString()
+  @MaxLength(500)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  reason?: string;
 }

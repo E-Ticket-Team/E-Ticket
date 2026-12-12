@@ -3,13 +3,17 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   EventStatus,
   OrderStatus,
+  PaymentProvider,
   PaymentStatus,
   Prisma,
   Role,
@@ -31,8 +35,11 @@ const SAFE_USER_SELECT = {
 };
 
 @Injectable()
-export class OrdersService {
+export class OrdersService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(OrdersService.name);
   private readonly reservationMinutes: number;
+  private expiryInterval: ReturnType<typeof setInterval> | null = null;
+  private isSweeping = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,7 +50,61 @@ export class OrdersService {
       this.configService.get<number>('orders.reservationMinutes') || 15;
   }
 
-  async createOrder(userId: string | null, dto: CreateOrderDto) {
+  onModuleInit() {
+    const nodeEnv =
+      this.configService.get<string>('nodeEnv') || process.env.NODE_ENV;
+    if (nodeEnv === 'test') {
+      return;
+    }
+
+    this.expiryInterval = setInterval(() => {
+      if (this.isSweeping) return;
+      this.isSweeping = true;
+      void this.expireStaleOrders()
+        .catch((err) => {
+          this.logger.warn(
+            `Scheduled stale-order sweep failed: ${err instanceof Error ? err.message : 'unknown error'}`,
+          );
+        })
+        .finally(() => {
+          this.isSweeping = false;
+        });
+    }, 60_000);
+    this.expiryInterval.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.expiryInterval) {
+      clearInterval(this.expiryInterval);
+      this.expiryInterval = null;
+    }
+  }
+
+  async createOrder(
+    userId: string | null,
+    dto: CreateOrderDto,
+    actorRole?: Role,
+  ) {
+    let resolvedRole = actorRole;
+    if (userId && !resolvedRole && typeof this.prisma.user?.findUnique === 'function') {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true, isActive: true },
+      });
+      if (user) {
+        if (user.isActive === false) {
+          throw new ForbiddenException('This account has been suspended.');
+        }
+        resolvedRole = user.role;
+      }
+    }
+
+    if (resolvedRole === Role.SCANNER) {
+      throw new ForbiddenException(
+        'Gate scanner accounts cannot place customer ticket orders. Please sign in with a buyer account.',
+      );
+    }
+
     await this.expireStaleOrders();
 
     let guestToken: string | undefined;
@@ -236,7 +297,20 @@ export class OrdersService {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: {
-          items: true,
+          items: {
+            include: {
+              ticketType: {
+                include: {
+                  event: {
+                    select: { id: true, startDate: true, status: true },
+                  },
+                },
+              },
+            },
+          },
+          payments: {
+            select: { id: true, provider: true, status: true },
+          },
           tickets: true,
         },
       });
@@ -248,6 +322,7 @@ export class OrdersService {
       this.assertOrderAccess(order, currentUser, guestToken);
 
       const now = new Date();
+      const isAdmin = currentUser?.role === Role.ADMIN;
       const reason =
         dto.reason?.trim() || (currentUser ? 'Cancelled by user' : 'Cancelled by guest');
 
@@ -284,6 +359,30 @@ export class OrdersService {
           throw new BadRequestException(
             'Cannot refund an order after a ticket has already been checked in',
           );
+        }
+
+        if (!isAdmin) {
+          const eventAlreadyStarted = order.items.some(
+            (item) =>
+              item.ticketType?.event?.startDate &&
+              new Date(item.ticketType.event.startDate) <= now,
+          );
+          if (eventAlreadyStarted) {
+            throw new BadRequestException(
+              'Self-service refunds are closed once the event has started. Contact support for assistance.',
+            );
+          }
+
+          const settledWithPayWay = order.payments?.some(
+            (p) =>
+              p.status === PaymentStatus.SUCCEEDED &&
+              p.provider === PaymentProvider.PAYWAY,
+          );
+          if (settledWithPayWay) {
+            throw new BadRequestException(
+              'ABA PayWay transactions must be refunded by an administrator so card/KHQR funds can be reconciled.',
+            );
+          }
         }
 
         const claimed = await tx.order.updateMany({
@@ -393,28 +492,42 @@ export class OrdersService {
    * Sweeps stale PENDING orders whose reservation window has elapsed and releases inventory once.
    */
   async expireStaleOrders(userId?: string): Promise<number> {
-    const now = new Date();
-    const staleOrders = await this.prisma.order.findMany({
-      where: {
-        ...(userId ? { userId } : {}),
-        status: OrderStatus.PENDING,
-        inventoryReleased: false,
-        expiresAt: { lte: now },
-      },
-      include: { items: true },
-      take: 50,
-    });
-
+    const batchSize = 50;
+    const maxBatches = 10;
     let releasedCount = 0;
-    for (const order of staleOrders) {
-      const released = await this.releaseSingleExpiredOrder(
-        order.id,
-        order.items,
-      );
-      if (released) {
-        releasedCount += 1;
+
+    for (let batch = 0; batch < maxBatches; batch++) {
+      const now = new Date();
+      const staleOrders = await this.prisma.order.findMany({
+        where: {
+          ...(userId ? { userId } : {}),
+          status: OrderStatus.PENDING,
+          inventoryReleased: false,
+          expiresAt: { lte: now },
+        },
+        include: { items: true },
+        take: batchSize,
+      });
+
+      if (staleOrders.length === 0) {
+        break;
+      }
+
+      for (const order of staleOrders) {
+        const released = await this.releaseSingleExpiredOrder(
+          order.id,
+          order.items,
+        );
+        if (released) {
+          releasedCount += 1;
+        }
+      }
+
+      if (staleOrders.length < batchSize) {
+        break;
       }
     }
+
     return releasedCount;
   }
 

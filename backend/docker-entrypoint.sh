@@ -15,7 +15,7 @@ fi
 
 if [ "$SEED_DATABASE" = "true" ]; then
   echo "==> Seeding database..."
-  node -e "require('./dist/prisma/seed.js')" 2>/dev/null || npx ts-node prisma/seed.ts 2>/dev/null || echo "Seed skipped."
+  node ./dist-seed/prisma/seed.js 2>/dev/null || npx ts-node prisma/seed.ts 2>/dev/null || echo "Seed skipped."
 fi
 
 echo "==> Starting NestJS application: $@"

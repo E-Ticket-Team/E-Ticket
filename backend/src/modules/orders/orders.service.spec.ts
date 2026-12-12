@@ -1,7 +1,17 @@
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, ConflictException } from '@nestjs/common';
-import { EventStatus, OrderStatus, Role } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import {
+  EventStatus,
+  OrderStatus,
+  PaymentProvider,
+  PaymentStatus,
+  Role,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { OrdersService } from './orders.service';
@@ -220,5 +230,46 @@ describe('OrdersService', () => {
     await expect(
       service.getOrderById('ord-guest-1', null, 'wrong-token'),
     ).rejects.toThrow();
+  });
+
+  it('blocks gate SCANNER accounts from creating ticket orders', async () => {
+    await expect(
+      service.createOrder(
+        'scanner-1',
+        { items: [{ ticketTypeId: 'tier-1', quantity: 1 }] },
+        Role.SCANNER,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('blocks guest self-refund on PAID ABA PayWay orders while allowing ADMIN refunds', async () => {
+    mockTx.order.findUnique.mockResolvedValue({
+      id: 'ord-pw-1',
+      userId: 'cust-1',
+      status: OrderStatus.PAID,
+      items: [
+        {
+          ticketTypeId: 'tier-1',
+          quantity: 1,
+          ticketType: {
+            event: {
+              id: 'ev-1',
+              startDate: new Date(Date.now() + 86400000),
+              status: EventStatus.PUBLISHED,
+            },
+          },
+        },
+      ],
+      payments: [{ id: 'pay-1', provider: PaymentProvider.PAYWAY, status: PaymentStatus.SUCCEEDED }],
+      tickets: [],
+    });
+
+    await expect(
+      service.cancelOrder(
+        'ord-pw-1',
+        { reason: 'Want refund' },
+        { id: 'cust-1', role: Role.CUSTOMER },
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

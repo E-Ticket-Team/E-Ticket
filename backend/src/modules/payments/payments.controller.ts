@@ -84,6 +84,7 @@ export class PaymentsController {
   @Post('payments/webhook')
   @Public()
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @ApiOperation({
     summary: 'Payment provider webhook callback (HMAC signature verified & idempotent)',
   })

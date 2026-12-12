@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -35,6 +36,9 @@ import {
 @Injectable()
 export class PaymentsService {
   private readonly qrSigningSecret: string;
+  private readonly webhookSecret: string;
+  private readonly nodeEnv: string;
+  private readonly allowMockPayments: boolean;
   private readonly providers: Map<PaymentProvider, PaymentProviderStrategy>;
 
   constructor(
@@ -48,6 +52,13 @@ export class PaymentsService {
       this.configService.get<string>('jwt.qrSigningSecret') ||
       this.configService.get<string>('jwt.secret') ||
       'eticket-qr-signing-secret-change-in-production-2026';
+    this.webhookSecret =
+      this.configService.get<string>('payway.webhookSecret') ||
+      this.qrSigningSecret;
+    this.nodeEnv =
+      this.configService.get<string>('nodeEnv') || 'development';
+    this.allowMockPayments =
+      this.configService.get<boolean>('allowMockPayments') === true;
 
     this.providers = new Map<PaymentProvider, PaymentProviderStrategy>([
       [PaymentProvider.MOCK, mockProvider],
@@ -61,6 +72,17 @@ export class PaymentsService {
     currentUser?: AuthenticatedActor | null,
     guestToken?: string | null,
   ) {
+    const providerKey = dto.provider ?? PaymentProvider.MOCK;
+    if (
+      this.nodeEnv === 'production' &&
+      !this.allowMockPayments &&
+      (providerKey === PaymentProvider.MOCK || providerKey === PaymentProvider.KHQR)
+    ) {
+      throw new ForbiddenException(
+        'Mock payments are disabled in production. Use ABA PayWay checkout.',
+      );
+    }
+
     await this.ordersService.expireOrderIfStale(orderId);
 
     const order = await this.prisma.order.findUnique({
@@ -101,7 +123,6 @@ export class PaymentsService {
 
     this.ensureOrderPayable(order.status, order.expiresAt);
 
-    const providerKey = dto.provider ?? PaymentProvider.MOCK;
     const strategy = this.providers.get(providerKey);
     if (!strategy) {
       throw new BadRequestException(`Unsupported payment provider: ${providerKey}`);
@@ -145,8 +166,19 @@ export class PaymentsService {
       throw new UnauthorizedException('Missing webhook signature header');
     }
 
+    if (
+      this.nodeEnv === 'production' &&
+      !this.allowMockPayments &&
+      (dto.provider === PaymentProvider.MOCK ||
+        dto.provider === PaymentProvider.KHQR)
+    ) {
+      throw new ForbiddenException(
+        'Mock webhook notifications are disabled in production.',
+      );
+    }
+
     const expectedSig = crypto
-      .createHmac('sha256', this.qrSigningSecret)
+      .createHmac('sha256', this.webhookSecret)
       .update(`${dto.orderId}:${dto.providerReference}:${dto.status}`)
       .digest('hex');
 

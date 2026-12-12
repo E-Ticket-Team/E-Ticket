@@ -13,10 +13,12 @@ import {
   TicketStatus,
 } from '@prisma/client';
 import { fromMinorUnits, toMinorUnits } from '../../common/utils/money.util';
+import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AdminCreateUserDto,
   AdminQueryUsersDto,
+  AdminRefundOrderDto,
   AdminUpdateUserDto,
 } from './dto/admin-user.dto';
 
@@ -35,7 +37,10 @@ const SAFE_USER_SELECT = {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ordersService: OrdersService,
+  ) {}
 
   async getOverview() {
     const [
@@ -491,5 +496,20 @@ export class AdminService {
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     };
+  }
+
+  /**
+   * Cancels a pending order or refunds a paid order on behalf of support / administrator review.
+   */
+  refundOrder(
+    orderId: string,
+    dto: AdminRefundOrderDto,
+    actingAdminId: string,
+  ) {
+    return this.ordersService.cancelOrder(
+      orderId,
+      { reason: dto.reason || 'Refunded by administrator' },
+      { id: actingAdminId, role: Role.ADMIN },
+    );
   }
 }

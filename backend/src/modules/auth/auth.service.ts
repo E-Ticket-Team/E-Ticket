@@ -289,14 +289,22 @@ export class AuthService {
         );
       }
 
-      const userInfoRes = await fetch(
-        'https://www.googleapis.com/oauth2/v3/userinfo',
-        {
-          headers: {
-            Authorization: `Bearer ${dto.accessToken}`,
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      let userInfoRes: Response;
+      try {
+        userInfoRes = await fetch(
+          'https://www.googleapis.com/oauth2/v3/userinfo',
+          {
+            headers: {
+              Authorization: `Bearer ${dto.accessToken}`,
+            },
+            signal: controller.signal,
           },
-        },
-      );
+        );
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!userInfoRes.ok) {
         throw new UnauthorizedException(

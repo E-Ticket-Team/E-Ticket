@@ -22,15 +22,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    const isProduction = process.env.NODE_ENV === 'production';
     const message =
       exception instanceof HttpException
         ? exception.getResponse()
-        : exception instanceof Error
+        : exception instanceof Error && !isProduction
           ? exception.message
           : 'Internal server error';
 
+    const sanitizedPath = request.url.replace(
+      /([?&](?:token|guestToken|access_token)=)[^&]+/gi,
+      '$1[REDACTED]',
+    );
+
     this.logger.error(
-      `Unhandled Exception: [${request.method}] ${request.url}`,
+      `Unhandled Exception: [${request.method}] ${sanitizedPath}`,
       exception instanceof Error ? exception.stack : JSON.stringify(exception),
     );
 
@@ -43,7 +49,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
           ? (message as any).message || message
           : message,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: sanitizedPath,
       method: request.method,
     };
 

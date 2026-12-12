@@ -13,10 +13,9 @@ import {
 import {
   ApiBearerAuth,
   ApiOperation,
-  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { Role, TicketStatus } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -26,6 +25,11 @@ import {
   AssignScannerDto,
   AssignTeamMemberDto,
 } from './dto/assign-scanner.dto';
+import {
+  OrganizerQueryAttendeesDto,
+  OrganizerQueryOrdersDto,
+  OrganizerTeamEventQueryDto,
+} from './dto/organizer-query.dto';
 import { OrganizerService } from './organizer.service';
 
 @ApiTags('Organizer')
@@ -48,8 +52,11 @@ export class OrganizerController {
   @ApiOperation({
     summary: 'List orders referencing the organizer events',
   })
-  getOrders(@CurrentUser() user: AuthenticatedActor) {
-    return this.organizerService.getOrganizerOrders(user);
+  getOrders(
+    @CurrentUser() user: AuthenticatedActor,
+    @Query() query: OrganizerQueryOrdersDto,
+  ) {
+    return this.organizerService.getOrganizerOrders(user, query);
   }
 
   @Get('events/:eventId/analytics')
@@ -67,21 +74,12 @@ export class OrganizerController {
   @ApiOperation({
     summary: 'List attendees and ticket statuses for an owned event',
   })
-  @ApiQuery({ name: 'search', required: false })
-  @ApiQuery({ name: 'ticketTypeId', required: false })
-  @ApiQuery({ name: 'status', required: false, enum: TicketStatus })
   getEventAttendees(
     @Param('eventId') eventId: string,
     @CurrentUser() user: AuthenticatedActor,
-    @Query('search') search?: string,
-    @Query('ticketTypeId') ticketTypeId?: string,
-    @Query('status') status?: TicketStatus,
+    @Query() query: OrganizerQueryAttendeesDto,
   ) {
-    return this.organizerService.getEventAttendees(eventId, user, {
-      search,
-      ticketTypeId,
-      status,
-    });
+    return this.organizerService.getEventAttendees(eventId, user, query);
   }
 
   @Get('events/:eventId/check-ins')
@@ -158,8 +156,8 @@ export class OrganizerController {
   removeTeamMember(
     @Param('userId') userId: string,
     @CurrentUser() user: AuthenticatedActor,
-    @Query('eventId') eventId?: string,
+    @Query() query: OrganizerTeamEventQueryDto,
   ) {
-    return this.organizerService.removeTeamMember(userId, user, eventId);
+    return this.organizerService.removeTeamMember(userId, user, query.eventId);
   }
 }
