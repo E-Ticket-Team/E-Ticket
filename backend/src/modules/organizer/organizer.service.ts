@@ -14,6 +14,7 @@ import {
   TicketStatus,
 } from '@prisma/client';
 import { fromMinorUnits, toMinorUnits } from '../../common/utils/money.util';
+import { buildCsvString } from '../../common/utils/csv.util';
 import { AuthenticatedActor } from '../events/events.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -773,6 +774,142 @@ export class OrganizerService {
     if (result.count === 0) {
       throw new NotFoundException('Team assignment not found');
     }
+  }
+
+  async buildAttendeesCsv(
+    eventId: string,
+    currentUser: AuthenticatedActor,
+    query: { status?: TicketStatus; search?: string } = {},
+  ): Promise<string> {
+    const attendees = await this.getEventAttendees(eventId, currentUser, query);
+
+    const headers = [
+      'Ticket Code',
+      'Status',
+      'Tier',
+      'Tier Price (USD)',
+      'Buyer Name',
+      'Buyer Email',
+      'Transferred To Email',
+      'Buyer Phone',
+      'Order ID',
+      'Payment Ref',
+      'Order Status',
+      'Checked In At',
+      'Checked In By',
+      'Issued At',
+    ];
+
+    const rows = attendees.map((t) => {
+      const buyerName = t.order.user
+        ? [t.order.user.firstName, t.order.user.lastName]
+            .filter(Boolean)
+            .join(' ') || t.order.user.email
+        : t.order.guestName || 'Guest';
+      const buyerEmail = t.order.user?.email || t.order.guestEmail || '';
+      const checkedBy = t.checkedInBy
+        ? [t.checkedInBy.firstName, t.checkedInBy.lastName]
+            .filter(Boolean)
+            .join(' ') || t.checkedInBy.email
+        : '';
+
+      return [
+        t.ticketCode,
+        t.status,
+        t.ticketType.name,
+        Number(t.ticketType.price).toFixed(2),
+        buyerName,
+        buyerEmail,
+        t.transferredToEmail || '',
+        t.order.guestPhone || '',
+        t.order.id,
+        t.order.paymentReference || '',
+        t.order.status,
+        t.usedAt ? t.usedAt.toISOString() : '',
+        checkedBy,
+        t.createdAt.toISOString(),
+      ];
+    });
+
+    return buildCsvString(headers, rows);
+  }
+
+  async buildOrdersCsv(
+    currentUser: AuthenticatedActor,
+    query: { status?: OrderStatus; search?: string } = {},
+  ): Promise<string> {
+    const pageSize = 200;
+    const allOrders: Awaited<ReturnType<OrganizerService['getOrganizerOrders']>> =
+      [];
+
+    for (let page = 1; page <= 25; page += 1) {
+      const batch = await this.getOrganizerOrders(currentUser, {
+        ...query,
+        page,
+        limit: pageSize,
+      });
+      allOrders.push(...batch);
+      if (batch.length < pageSize) {
+        break;
+      }
+    }
+
+    const headers = [
+      'Order ID',
+      'Payment Reference',
+      'Order Status',
+      'Buyer Name',
+      'Buyer Email',
+      'Buyer Phone',
+      'Buyer Type',
+      'Items Summary',
+      'Discount Amount',
+      'Total Amount',
+      'Currency',
+      'Payment Provider',
+      'Payment Status',
+      'Tran ID',
+      'APV',
+      'Created At',
+      'Paid At',
+    ];
+
+    const rows = allOrders.map((o) => {
+      const buyerName = o.user
+        ? [o.user.firstName, o.user.lastName].filter(Boolean).join(' ') ||
+          o.user.email
+        : o.guestName || 'Guest';
+      const buyerEmail = o.user?.email || o.guestEmail || '';
+      const latestPayment = o.payments[0];
+      const itemsSummary = o.items
+        .map(
+          (i) =>
+            `${i.ticketType.event.title} - ${i.ticketType.name} x${i.quantity}`,
+        )
+        .join('; ');
+
+      return [
+        o.id,
+        o.paymentReference || '',
+        o.status,
+        buyerName,
+        buyerEmail,
+        o.guestPhone || '',
+        o.user ? 'Registered' : 'Guest',
+        itemsSummary,
+        Number(o.discountAmount ?? 0).toFixed(2),
+        Number(o.totalAmount).toFixed(2),
+        o.currency,
+        latestPayment?.provider || '',
+        latestPayment?.status || '',
+        latestPayment?.tranId || '',
+        latestPayment?.apv || '',
+        o.createdAt.toISOString(),
+        o.paidAt ? o.paidAt.toISOString() : '',
+      ];
+    });
+
+    return buildCsvString(headers, rows);
   }
 
   private async assertEventAccess(

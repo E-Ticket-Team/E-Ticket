@@ -3,6 +3,7 @@ import type {
   EventItem,
   TicketDetail,
   TicketType,
+  TransferTicketResult,
   UpdateTicketTypePayload,
   ValidateTicketResponse,
 } from '../types/api';
@@ -67,5 +68,18 @@ export const ticketsService = {
         ...(eventId ? { eventId } : {}),
       }),
     });
+  },
+
+  transfer(
+    ticketId: string,
+    payload: { recipientEmail: string; recipientName?: string },
+  ): Promise<TransferTicketResult> {
+    return apiRequest<TransferTicketResult>(
+      `${API_V1}/tickets/${encodeURIComponent(ticketId)}/transfer`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
   },
 };

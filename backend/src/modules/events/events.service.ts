@@ -4,9 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventStatus, OrderStatus, Prisma, Role } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { QueryEventsDto } from './dto/query-events.dto';
@@ -27,7 +29,10 @@ const SAFE_ORGANIZER_SELECT = {
 
 @Injectable()
 export class EventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly auditService?: AuditService,
+  ) {}
 
   async create(createEventDto: CreateEventDto, organizerId: string) {
     const start = new Date(createEventDto.startDate);
@@ -228,11 +233,12 @@ export class EventsService {
       endDate: updateEventDto.endDate ? nextEnd : undefined,
     };
 
+    let updatedEvent;
     if (
       updateEventDto.status === EventStatus.CANCELLED &&
       existing.status !== EventStatus.CANCELLED
     ) {
-      return this.prisma.$transaction(async (tx) => {
+      updatedEvent = await this.prisma.$transaction(async (tx) => {
         const pendingOrders = await tx.order.findMany({
           where: {
             status: OrderStatus.PENDING,
@@ -280,16 +286,32 @@ export class EventsService {
           },
         });
       });
+    } else {
+      updatedEvent = await this.prisma.event.update({
+        where: { id },
+        data,
+        include: {
+          organizer: { select: SAFE_ORGANIZER_SELECT },
+          ticketTypes: { orderBy: { price: 'asc' } },
+        },
+      });
     }
 
-    return this.prisma.event.update({
-      where: { id },
-      data,
-      include: {
-        organizer: { select: SAFE_ORGANIZER_SELECT },
-        ticketTypes: { orderBy: { price: 'asc' } },
-      },
-    });
+    if (updateEventDto.status && updateEventDto.status !== existing.status) {
+      await this.auditService?.record({
+        actorId: currentUser.id,
+        action: 'EVENT_STATUS_UPDATED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: {
+          title: updatedEvent.title,
+          previousStatus: existing.status,
+          nextStatus: updatedEvent.status,
+        },
+      });
+    }
+
+    return updatedEvent;
   }
 
   async remove(id: string, currentUser: AuthenticatedActor) {

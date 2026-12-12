@@ -77,6 +77,18 @@ export class CreateOrderDto {
   )
   @MaxLength(40)
   guestPhone?: string;
+
+  @ApiPropertyOptional({
+    example: 'EARLY20',
+    description: 'Optional promotional discount code',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  promoCode?: string;
 }
 
 export class CancelOrderDto {

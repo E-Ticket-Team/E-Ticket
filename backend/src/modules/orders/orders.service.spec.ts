@@ -28,8 +28,17 @@ describe('OrdersService', () => {
     order: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+    },
+    promoCode: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    ticket: {
+      count: jest.fn(),
+      create: jest.fn(),
     },
   };
 
@@ -49,7 +58,11 @@ describe('OrdersService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         {
           provide: ConfigService,
-          useValue: { get: jest.fn(() => 15) },
+          useValue: {
+            get: jest.fn((key: string) =>
+              key === 'jwt.qrSigningSecret' ? 'test-qr-secret' : 15,
+            ),
+          },
         },
         {
           provide: TicketsService,
@@ -271,5 +284,84 @@ describe('OrdersService', () => {
         { id: 'cust-1', role: Role.CUSTOMER },
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('applies percentage promo codes atomically and confirms $0 free orders', async () => {
+    mockTx.ticketType.findMany.mockResolvedValue([
+      {
+        id: 'tier-1',
+        eventId: 'ev-1',
+        name: 'General',
+        price: '20.00',
+        event: {
+          title: 'Expo',
+          status: EventStatus.PUBLISHED,
+          endDate: new Date(Date.now() + 86400000),
+        },
+      },
+    ]);
+    mockTx.ticketType.updateMany.mockResolvedValue({ count: 1 });
+    mockTx.promoCode.findUnique.mockResolvedValue({
+      id: 'promo-free',
+      code: 'FREE100',
+      discountType: 'PERCENTAGE',
+      discountValue: '100.00',
+      eventId: 'ev-1',
+      maxUses: 10,
+      usedCount: 0,
+      isActive: true,
+      expiresAt: null,
+    });
+    mockTx.order.create.mockImplementation(async ({ data }: any) => ({
+      id: 'ord-free-1',
+      ...data,
+      tickets: [],
+    }));
+
+    const created: any = await service.createOrder('cust-1', {
+      items: [{ ticketTypeId: 'tier-1', quantity: 1 }],
+      promoCode: 'free100',
+    });
+
+    expect(created.discountAmount).toBe('20.00');
+    expect(created.totalAmount).toBe('0.00');
+    expect(mockTx.promoCode.update).toHaveBeenCalledWith({
+      where: { id: 'promo-free' },
+      data: { usedCount: { increment: 1 } },
+    });
+
+    mockTx.order.findUnique.mockResolvedValue({
+      id: 'ord-free-1',
+      userId: 'cust-1',
+      status: OrderStatus.PENDING,
+      totalAmount: '0.00',
+      currency: 'USD',
+      items: [
+        {
+          ticketTypeId: 'tier-1',
+          quantity: 1,
+          ticketType: { event: { title: 'Expo' } },
+        },
+      ],
+      user: { email: 'cust@eticket.com', firstName: 'Cust' },
+    });
+    mockTx.ticket.count.mockResolvedValue(0);
+    mockTx.order.findUniqueOrThrow.mockResolvedValue({
+      id: 'ord-free-1',
+      userId: 'cust-1',
+      status: OrderStatus.PAID,
+      totalAmount: '0.00',
+      currency: 'USD',
+      items: [],
+      tickets: [{ id: 't1', ticketCode: 'TKT-FREE-1', status: 'VALID' }],
+      user: { email: 'cust@eticket.com', firstName: 'Cust' },
+    });
+
+    const confirmed: any = await service.confirmFreeOrder('ord-free-1', {
+      id: 'cust-1',
+      role: Role.CUSTOMER,
+    });
+    expect(confirmed.status).toBe(OrderStatus.PAID);
+    expect(mockTx.ticket.create).toHaveBeenCalledTimes(1);
   });
 });

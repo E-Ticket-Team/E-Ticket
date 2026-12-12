@@ -94,3 +94,33 @@ export async function apiRequest<T>(
 
   return parsed as T;
 }
+
+export async function downloadCsv(url: string, filename: string): Promise<void> {
+  const response = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      Accept: 'text/csv,application/json',
+    },
+  });
+
+  if (!response.ok) {
+    if (response.status === 401 && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    throw new ApiError(
+      response.status,
+      response.statusText || 'Export Failed',
+      `Unable to export CSV (${response.status})`,
+    );
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

@@ -98,6 +98,15 @@ export class PayWayPrepareDto {
   @IsString()
   @MaxLength(100)
   idempotencyKey?: string;
+
+  @ApiPropertyOptional({ example: 'EARLY20' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  promoCode?: string;
 }
 
 export class PayWayVerifyDto {

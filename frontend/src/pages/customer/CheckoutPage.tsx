@@ -145,6 +145,7 @@ export function CheckoutPage() {
   const [paywaySession, setPaywaySession] = useState<PayWayPrepareResult | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmingFree, setConfirmingFree] = useState(false);
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -492,6 +493,31 @@ export function CheckoutPage() {
     order.payments?.find((p) => p.provider === 'PAYWAY' && p.tranId)?.tranId ||
     null;
 
+  const isZeroBalance = Boolean(order) && Number(order!.totalAmount) <= 0;
+
+  async function handleConfirmFreeOrder() {
+    if (!order) return;
+    try {
+      setConfirmingFree(true);
+      setPayError(null);
+      const updated = await ordersService.confirmFree(order.id, guestToken);
+      setOrder(updated);
+      setCheckoutState('approved');
+      showToast('Free order confirmed and admission tickets issued!', {
+        variant: 'success',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to confirm free reservation.';
+      setPayError(msg);
+      showToast(msg, { variant: 'error' });
+    } finally {
+      setConfirmingFree(false);
+    }
+  }
+
   const latestPaywayPayment = order.payments?.find(
     (p) => p.provider === 'PAYWAY',
   );
@@ -613,9 +639,25 @@ export function CheckoutPage() {
             ))}
           </div>
 
+          {Number(order.discountAmount ?? 0) > 0 && (
+            <div
+              style={{
+                marginTop: 14,
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.92rem',
+                color: '#087F5B',
+                fontWeight: 600,
+              }}
+            >
+              <span>Promo Discount</span>
+              <span>-{formatCurrency(order.discountAmount ?? 0)}</span>
+            </div>
+          )}
+
           <div
             style={{
-              marginTop: 18,
+              marginTop: Number(order.discountAmount ?? 0) > 0 ? 10 : 18,
               paddingTop: 14,
               borderTop: '1px solid var(--color-border)',
               display: 'flex',
@@ -701,9 +743,29 @@ export function CheckoutPage() {
 
               <div className="flex flex-col gap-2.5 pt-1">
                 <span className="text-xs font-semibold text-[#53665E]">
-                  Payment Method
+                  {isZeroBalance ? 'Free Confirmation ($0.00 Balance)' : 'Payment Method'}
                 </span>
 
+                {isZeroBalance ? (
+                  <button
+                    type="button"
+                    disabled={confirmingFree || cancelling}
+                    onClick={handleConfirmFreeOrder}
+                    className="btn btn-primary w-full justify-center py-3"
+                  >
+                    {confirmingFree ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>Issuing Tickets...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={16} />
+                        <span>Confirm Free Reservation ($0.00)</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
                 <button
                   type="button"
                   disabled={busy}
@@ -745,6 +807,7 @@ export function CheckoutPage() {
                     )}
                   </div>
                 </button>
+                )}
 
                 {(checkoutState === 'pending' || activeTranId) && (
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -783,7 +846,7 @@ export function CheckoutPage() {
 
               <button
                 type="button"
-                disabled={busy || cancelling}
+                disabled={busy || cancelling || confirmingFree}
                 onClick={() => setConfirmCancel(true)}
                 className="inline-flex items-center justify-center gap-1.5 self-center text-xs font-semibold text-[#B91C1C] hover:text-[#991B1B] hover:underline py-1 transition disabled:opacity-50 cursor-pointer"
               >

@@ -6,8 +6,9 @@ import type {
   OrganizerTeamMember,
   TicketDetail,
   TicketStatus,
+  WaitlistEntry,
 } from '../types/api';
-import { API_V1, apiRequest } from './api';
+import { API_V1, apiRequest, downloadCsv } from './api';
 
 export const organizerService = {
   getDashboard(): Promise<OrganizerDashboardData> {
@@ -93,6 +94,39 @@ export const organizerService = {
     return apiRequest<void>(
       `${API_V1}/organizer/team/${encodeURIComponent(userId)}${qs}`,
       { method: 'DELETE' },
+    );
+  },
+
+  getEventWaitlist(eventId: string): Promise<WaitlistEntry[]> {
+    return apiRequest<WaitlistEntry[]>(
+      `${API_V1}/organizer/events/${encodeURIComponent(eventId)}/waitlist`,
+    );
+  },
+
+  downloadAttendeesCsv(
+    eventId: string,
+    params?: { search?: string; status?: TicketStatus | 'ALL' },
+  ): Promise<void> {
+    const qs = new URLSearchParams();
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.status && params.status !== 'ALL') {
+      qs.set('status', params.status);
+    }
+    const queryStr = qs.toString();
+    return downloadCsv(
+      `${API_V1}/organizer/events/${encodeURIComponent(eventId)}/attendees/export${queryStr ? `?${queryStr}` : ''}`,
+      `attendees-${eventId.slice(0, 8)}.csv`,
+    );
+  },
+
+  downloadOrdersCsv(params?: { status?: string; search?: string }): Promise<void> {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const queryStr = qs.toString();
+    return downloadCsv(
+      `${API_V1}/organizer/orders/export${queryStr ? `?${queryStr}` : ''}`,
+      'organizer-orders.csv',
     );
   },
 };

@@ -9,6 +9,7 @@ export interface CreateOrderPayload {
   guestName?: string;
   guestEmail?: string;
   guestPhone?: string;
+  promoCode?: string;
 }
 
 function guestHeaders(guestToken?: string | null): Record<string, string> {
@@ -44,6 +45,17 @@ export const ordersService = {
       {
         method: 'POST',
         body: JSON.stringify({ reason }),
+        headers: guestHeaders(guestToken),
+        skipUnauthorizedCallback: Boolean(guestToken),
+      },
+    );
+  },
+
+  confirmFree(id: string, guestToken?: string | null): Promise<OrderSummary> {
+    return apiRequest<OrderSummary>(
+      `${API_V1}/orders/${encodeURIComponent(id)}/confirm-free`,
+      {
+        method: 'POST',
         headers: guestHeaders(guestToken),
         skipUnauthorizedCallback: Boolean(guestToken),
       },

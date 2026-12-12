@@ -1,6 +1,7 @@
 import type {
   AdminOverviewData,
   AdminUserRow,
+  AuditLogEntry,
   OrderStatus,
   OrderSummary,
   PaginatedResponse,
@@ -92,6 +93,25 @@ export const adminService = {
     const queryStr = qs.toString();
     return apiRequest<PaginatedResponse<TicketDetail>>(
       `${API_V1}/admin/tickets${queryStr ? `?${queryStr}` : ''}`,
+    );
+  },
+
+  listAuditLogs(params?: {
+    page?: number;
+    limit?: number;
+    action?: string;
+    entityType?: string;
+    search?: string;
+  }): Promise<PaginatedResponse<AuditLogEntry>> {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.action?.trim()) qs.set('action', params.action.trim());
+    if (params?.entityType?.trim()) qs.set('entityType', params.entityType.trim());
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const queryStr = qs.toString();
+    return apiRequest<PaginatedResponse<AuditLogEntry>>(
+      `${API_V1}/admin/audit-logs${queryStr ? `?${queryStr}` : ''}`,
     );
   },
 };

@@ -4,6 +4,7 @@ import type {
   EventQueryParams,
   PaginatedResponse,
   UpdateEventPayload,
+  WaitlistEntry,
 } from '../types/api';
 import { API_V1, apiRequest } from './api';
 
@@ -52,5 +53,18 @@ export const eventsService = {
     return apiRequest<void>(`${API_V1}/events/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  joinWaitlist(
+    eventId: string,
+    payload: { ticketTypeId: string; email: string; name?: string },
+  ): Promise<{ joined: boolean; entry: WaitlistEntry; message: string }> {
+    return apiRequest<{ joined: boolean; entry: WaitlistEntry; message: string }>(
+      `${API_V1}/events/${encodeURIComponent(eventId)}/waitlist`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
   },
 };

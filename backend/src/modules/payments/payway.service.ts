@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,6 +13,7 @@ import {
   OrderStatus,
   PaymentProvider,
   PaymentStatus,
+  Prisma,
   Role,
   TicketStatus,
 } from '@prisma/client';
@@ -29,6 +31,7 @@ import {
   PayWayEnvironment,
 } from '../../config/configuration';
 import { AuthenticatedActor } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -106,6 +109,7 @@ export class PayWayService {
     private readonly configService: ConfigService,
     private readonly ordersService: OrdersService,
     private readonly httpClient: PayWayHttpClient,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {
     this.qrSigningSecret =
       this.configService.get<string>('jwt.qrSigningSecret') ||
@@ -302,6 +306,7 @@ export class PayWayService {
         guestName: dto.guestName || fallbackFullName || undefined,
         guestEmail: dto.guestEmail || dto.email,
         guestPhone: dto.guestPhone || dto.phone,
+        promoCode: dto.promoCode,
       });
 
       resolvedOrderId = created.id;
@@ -354,7 +359,7 @@ export class PayWayService {
 
     // Recompute authoritative subtotal and total strictly from PostgreSQL catalog prices
     let subtotalCents = 0;
-    const paywayItems = order.items.map((item) => {
+    const rawItems = order.items.map((item) => {
       const unitCents = toMinorUnits(item.ticketType.price);
       const itemSubtotalCents = unitCents * item.quantity;
       subtotalCents += itemSubtotalCents;
@@ -368,9 +373,26 @@ export class PayWayService {
       };
     });
 
+    const discountCents = toMinorUnits(
+      (order as unknown as { discountAmount?: Prisma.Decimal | string | number })
+        .discountAmount ?? 0,
+    );
     const shippingCents = 0;
-    const grandTotalCents = subtotalCents + shippingCents;
+    const grandTotalCents = Math.max(0, subtotalCents - discountCents) + shippingCents;
     const orderTotalCents = toMinorUnits(order.totalAmount);
+    const paywayItems =
+      discountCents > 0
+        ? [
+            {
+              name: `${order.items[0]?.ticketType?.event?.title || 'Tickets'} (Promo Applied)`.slice(
+                0,
+                100,
+              ),
+              quantity: 1,
+              price: Number(fromMinorUnits(grandTotalCents - shippingCents)),
+            },
+          ]
+        : rawItems;
 
     if (grandTotalCents <= 0) {
       throw new BadRequestException(
@@ -1004,13 +1026,32 @@ export class PayWayService {
       );
     }
 
-    return txResult.payload!;
+    const resultPayload = txResult.payload!;
+    if (!resultPayload.idempotentReplay) {
+      const hydrated = resultPayload.order as any;
+      const recipientEmail = hydrated?.user?.email || hydrated?.guestEmail;
+      if (recipientEmail && Array.isArray(hydrated?.tickets)) {
+        void this.notificationsService?.sendOrderPaidEmail({
+          orderId: hydrated.id,
+          recipientEmail,
+          buyerName: hydrated.guestName || hydrated.user?.firstName,
+          totalAmount: String(hydrated.totalAmount),
+          currency: hydrated.currency || 'USD',
+          ticketCodes: hydrated.tickets.map((t: any) => t.ticketCode),
+          eventTitle:
+            hydrated.items?.[0]?.ticketType?.event?.title || 'Event Tickets',
+        });
+      }
+    }
+
+    return resultPayload;
   }
 
   private loadHydratedOrder(orderId: string) {
     return this.prisma.order.findUniqueOrThrow({
       where: { id: orderId },
       include: {
+        user: { select: { id: true, email: true, firstName: true, lastName: true } },
         items: { include: { ticketType: { include: { event: true } } } },
         payments: { orderBy: { createdAt: 'desc' } },
         tickets: {
@@ -1025,6 +1066,7 @@ export class PayWayService {
     return tx.order.findUniqueOrThrow({
       where: { id: orderId },
       include: {
+        user: { select: { id: true, email: true, firstName: true, lastName: true } },
         items: { include: { ticketType: { include: { event: true } } } },
         payments: { orderBy: { createdAt: 'desc' } },
         tickets: {

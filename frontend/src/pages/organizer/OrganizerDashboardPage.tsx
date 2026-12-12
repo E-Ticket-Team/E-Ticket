@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  BarChart3,
   CalendarDays,
   CalendarPlus,
   DollarSign,
+  Download,
   Edit3,
   Eye,
   Layers,
@@ -151,6 +153,22 @@ export function OrganizerDashboardPage({
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
+    }
+  }
+
+  const [exportingOrdersCsv, setExportingOrdersCsv] = useState(false);
+
+  async function handleExportOrdersCsv() {
+    try {
+      setExportingOrdersCsv(true);
+      await organizerService.downloadOrdersCsv();
+      showToast('Downloaded ticket sales CSV export.', { variant: 'success' });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Unable to export sales CSV.', {
+        variant: 'error',
+      });
+    } finally {
+      setExportingOrdersCsv(false);
     }
   }
 
@@ -774,6 +792,13 @@ export function OrganizerDashboardPage({
                                     </button>
                                   )}
                                   <Link
+                                    to={`/organizer/events/${ev.id}/analytics`}
+                                    className="btn btn-secondary btn-sm"
+                                    title="View event analytics & waitlist"
+                                  >
+                                    <BarChart3 size={13} />
+                                  </Link>
+                                  <Link
                                     to={`/organizer/scanner?eventId=${ev.id}`}
                                     className="btn btn-secondary btn-sm"
                                     title="Scan gate passes for this event"
@@ -847,6 +872,18 @@ export function OrganizerDashboardPage({
                   deltaTone="positive"
                   icon={<DollarSign size={17} />}
                 />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={exportingOrdersCsv}
+                  onClick={handleExportOrdersCsv}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <Download size={14} />
+                  <span>{exportingOrdersCsv ? 'Exporting CSV...' : 'Export Sales CSV'}</span>
+                </button>
               </div>
 
               <BuyersListCard

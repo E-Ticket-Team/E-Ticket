@@ -48,6 +48,11 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
 model User {
   id               String   @id @default(uuid())
   email            String   @unique
@@ -65,8 +70,11 @@ model User {
 
   events             Event[]
   orders             Order[]
+  ownedTickets       Ticket[]       @relation("TicketOwner")
   scannerAssignments EventScanner[]
   checkedInTickets   Ticket[]       @relation("TicketCheckedInBy")
+  createdPromoCodes  PromoCode[]    @relation("PromoCreatedBy")
+  auditLogs          AuditLog[]     @relation("AuditLogActor")
 
   @@map("users")
 }
@@ -87,8 +95,10 @@ model Event {
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  ticketTypes TicketType[]
-  scanners    EventScanner[]
+  ticketTypes     TicketType[]
+  scanners        EventScanner[]
+  promoCodes      PromoCode[]
+  waitlistEntries WaitlistEntry[]
 
   @@index([status, startDate])
   @@index([organizerId])
@@ -108,8 +118,9 @@ model TicketType {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  tickets    Ticket[]
-  orderItems OrderItem[]
+  tickets         Ticket[]
+  orderItems      OrderItem[]
+  waitlistEntries WaitlistEntry[]
 
   @@index([eventId])
   @@map("ticket_types")
@@ -123,6 +134,9 @@ model Order {
   guestEmail         String?
   guestPhone         String?
   guestTokenHash     String?
+  promoCodeId        String?
+  promoCode          PromoCode?  @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+  discountAmount     Decimal     @default(0) @db.Decimal(10, 2)
   totalAmount        Decimal     @db.Decimal(10, 2)
   currency           String      @default("USD")
   status             OrderStatus @default(PENDING)
@@ -192,17 +206,22 @@ model Ticket {
   order         Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
   ticketTypeId  String
   ticketType    TicketType   @relation(fields: [ticketTypeId], references: [id])
-  ticketCode    String       @unique
-  qrCode        String?
-  qrTokenHash   String?      @unique
-  status        TicketStatus @default(VALID)
-  usedAt        DateTime?
-  checkedInById String?
-  checkedInBy   User?        @relation("TicketCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  ticketCode         String       @unique
+  qrCode             String?
+  qrTokenHash        String?      @unique
+  ownerUserId        String?
+  ownerUser          User?        @relation("TicketOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  transferredToEmail String?
+  transferredAt      DateTime?
+  status             TicketStatus @default(VALID)
+  usedAt             DateTime?
+  checkedInById      String?
+  checkedInBy        User?        @relation("TicketCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
 
   @@index([orderId])
+  @@index([ownerUserId])
   @@index([ticketTypeId, status])
   @@map("tickets")
 }
@@ -218,4 +237,57 @@ model EventScanner {
   @@unique([eventId, userId])
   @@index([userId])
   @@map("event_scanners")
+}
+
+model PromoCode {
+  id            String       @id @default(uuid())
+  code          String       @unique
+  eventId       String?
+  event         Event?       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  discountType  DiscountType @default(PERCENTAGE)
+  discountValue Decimal      @db.Decimal(10, 2)
+  maxUses       Int?
+  usedCount     Int          @default(0)
+  expiresAt     DateTime?
+  isActive      Boolean      @default(true)
+  createdById   String?
+  createdBy     User?        @relation("PromoCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  orders Order[]
+
+  @@index([eventId])
+  @@map("promo_codes")
+}
+
+model WaitlistEntry {
+  id           String     @id @default(uuid())
+  eventId      String
+  event        Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ticketTypeId String
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+  email        String
+  name         String?
+  notifiedAt   DateTime?
+  createdAt    DateTime   @default(now())
+
+  @@unique([ticketTypeId, email])
+  @@index([eventId])
+  @@map("waitlist_entries")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
 }

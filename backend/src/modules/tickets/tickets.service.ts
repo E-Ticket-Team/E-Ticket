@@ -4,17 +4,26 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventStatus, OrderStatus, Role, TicketStatus } from '@prisma/client';
 import {
+  generateTicketCode,
+  hashCredential,
   parseTicketInput,
   signTicketCredential,
   verifySignedCredential,
 } from '../../common/utils/qr-credential.util';
+import { AuditService } from '../audit/audit.service';
 import { AuthenticatedActor } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateTicketTypeDto, ValidateTicketDto } from './dto/create-ticket.dto';
+import {
+  CreateTicketTypeDto,
+  TransferTicketDto,
+  ValidateTicketDto,
+} from './dto/create-ticket.dto';
 import { UpdateTicketTypeDto } from './dto/update-ticket-type.dto';
 
 const SAFE_USER_SELECT = {
@@ -31,6 +40,8 @@ export class TicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly auditService?: AuditService,
   ) {
     this.qrSigningSecret =
       this.configService.get<string>('jwt.qrSigningSecret') ||
@@ -169,7 +180,10 @@ export class TicketsService {
   async getMyTickets(userId: string) {
     const tickets = await this.prisma.ticket.findMany({
       where: {
-        order: { userId },
+        OR: [
+          { ownerUserId: userId },
+          { ownerUserId: null, order: { userId } },
+        ],
       },
       include: {
         ticketType: {
@@ -271,7 +285,9 @@ export class TicketsService {
     }
 
     const isOwner = Boolean(
-      ticket.order.userId && ticket.order.userId === currentUser.id,
+      ticket.ownerUserId
+        ? ticket.ownerUserId === currentUser.id
+        : ticket.order.userId && ticket.order.userId === currentUser.id,
     );
     const isAdmin = currentUser.role === Role.ADMIN;
     const isOwningOrganizer =
@@ -427,6 +443,133 @@ export class TicketsService {
         ticket: this.sanitizeTicket(updated),
       };
     });
+  }
+
+  async transferTicket(
+    ticketId: string,
+    dto: TransferTicketDto,
+    currentUser: AuthenticatedActor,
+  ) {
+    const recipientEmail = dto.recipientEmail.trim().toLowerCase();
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const ticket = await tx.ticket.findUnique({
+        where: { id: ticketId },
+        include: {
+          ticketType: { include: { event: true } },
+          order: { include: { user: { select: SAFE_USER_SELECT } } },
+        },
+      });
+
+      if (!ticket) {
+        throw new NotFoundException(`Ticket "${ticketId}" was not found`);
+      }
+
+      const isAdmin = currentUser.role === Role.ADMIN;
+      const effectiveOwnerId = ticket.ownerUserId ?? ticket.order.userId;
+      if (!isAdmin && effectiveOwnerId !== currentUser.id) {
+        throw new ForbiddenException(
+          'Only the ticket holder can transfer this pass',
+        );
+      }
+
+      if (ticket.status !== TicketStatus.VALID) {
+        throw new BadRequestException(
+          `Tickets with status "${ticket.status}" cannot be transferred`,
+        );
+      }
+
+      if (ticket.order.status !== OrderStatus.PAID) {
+        throw new BadRequestException('Only tickets from paid orders can be transferred');
+      }
+
+      if (
+        ticket.ticketType.event.status !== EventStatus.PUBLISHED ||
+        new Date(ticket.ticketType.event.startDate) <= new Date()
+      ) {
+        throw new BadRequestException(
+          'Tickets can only be transferred before a published event begins',
+        );
+      }
+
+      const currentOwnerEmail =
+        ticket.transferredToEmail || ticket.order.user?.email || ticket.order.guestEmail;
+      if (currentOwnerEmail && currentOwnerEmail.toLowerCase() === recipientEmail) {
+        throw new BadRequestException(
+          'Recipient email already owns this ticket pass',
+        );
+      }
+
+      const recipientUser = await tx.user.findUnique({
+        where: { email: recipientEmail },
+        select: { id: true, role: true, isActive: true, email: true },
+      });
+      if (recipientUser && recipientUser.isActive === false) {
+        throw new BadRequestException('Target recipient account is suspended');
+      }
+      if (recipientUser && recipientUser.role === Role.SCANNER) {
+        throw new BadRequestException(
+          'Gate scanner staff accounts cannot receive transferred tickets',
+        );
+      }
+
+      const newTicketCode = generateTicketCode();
+      const newQrPayload = signTicketCredential(
+        ticket.id,
+        newTicketCode,
+        this.qrSigningSecret,
+      );
+      const newQrTokenHash = hashCredential(newQrPayload);
+      const now = new Date();
+
+      const updated = await tx.ticket.update({
+        where: { id: ticket.id },
+        data: {
+          ticketCode: newTicketCode,
+          qrTokenHash: newQrTokenHash,
+          ownerUserId: recipientUser?.id ?? null,
+          transferredToEmail: recipientEmail,
+          transferredAt: now,
+        },
+        include: {
+          ticketType: { include: { event: true } },
+          order: { include: { user: { select: SAFE_USER_SELECT } } },
+        },
+      });
+
+      return {
+        updated,
+        previousCode: ticket.ticketCode,
+        eventTitle: ticket.ticketType.event.title,
+        senderLabel: currentOwnerEmail || 'Ticket Owner',
+      };
+    });
+
+    await this.auditService?.record({
+      actorId: currentUser.id,
+      action: 'TICKET_TRANSFERRED',
+      entityType: 'Ticket',
+      entityId: ticketId,
+      metadata: {
+        previousCode: result.previousCode,
+        newTicketCode: result.updated.ticketCode,
+        recipientEmail,
+      },
+    });
+
+    await this.notificationsService?.sendTicketTransferredEmail({
+      recipientEmail,
+      recipientName: dto.recipientName,
+      ticketCode: result.updated.ticketCode,
+      eventTitle: result.eventTitle,
+      senderLabel: result.senderLabel,
+    });
+
+    return {
+      transferred: true,
+      message: `Ticket transferred to ${recipientEmail}. Previous QR pass has been revoked.`,
+      ticket: this.sanitizeTicket(result.updated),
+    };
   }
 
   /**

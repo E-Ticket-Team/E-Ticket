@@ -7,6 +7,7 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -21,10 +22,18 @@ import {
 } from '@prisma/client';
 import * as crypto from 'crypto';
 import { fromMinorUnits, toMinorUnits } from '../../common/utils/money.util';
-import { hashCredential } from '../../common/utils/qr-credential.util';
+import {
+  generateTicketCode,
+  hashCredential,
+  signTicketCredential,
+} from '../../common/utils/qr-credential.util';
+import { AuditService } from '../audit/audit.service';
 import { AuthenticatedActor } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { computeDiscountCents } from '../promos/promos.service';
 import { TicketsService } from '../tickets/tickets.service';
+import { WaitlistService } from '../waitlist/waitlist.service';
 import { CancelOrderDto, CreateOrderDto } from './dto/create-order.dto';
 
 const SAFE_USER_SELECT = {
@@ -38,6 +47,7 @@ const SAFE_USER_SELECT = {
 export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private readonly reservationMinutes: number;
+  private readonly qrSigningSecret: string;
   private expiryInterval: ReturnType<typeof setInterval> | null = null;
   private isSweeping = false;
 
@@ -45,9 +55,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly ticketsService: TicketsService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly auditService?: AuditService,
+    @Optional() private readonly waitlistService?: WaitlistService,
   ) {
     this.reservationMinutes =
       this.configService.get<number>('orders.reservationMinutes') || 15;
+    this.qrSigningSecret =
+      this.configService.get<string>('jwt.qrSigningSecret') ||
+      this.configService.get<string>('jwt.secret') ||
+      'eticket-qr-signing-secret-change-in-production-2026';
   }
 
   onModuleInit() {
@@ -212,6 +229,54 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               });
             }
 
+            let promoCodeId: string | null = null;
+            let discountCents = 0;
+            const requestedPromoCode = dto.promoCode?.trim().toUpperCase();
+
+            if (requestedPromoCode) {
+              const promo = await tx.promoCode.findUnique({
+                where: { code: requestedPromoCode },
+              });
+              if (!promo || !promo.isActive) {
+                throw new BadRequestException(
+                  `Promo code "${requestedPromoCode}" is invalid or inactive`,
+                );
+              }
+              if (promo.expiresAt && promo.expiresAt <= now) {
+                throw new BadRequestException(
+                  `Promo code "${requestedPromoCode}" has expired`,
+                );
+              }
+              if (promo.maxUses !== null && promo.usedCount >= promo.maxUses) {
+                throw new ConflictException(
+                  `Promo code "${requestedPromoCode}" has reached its redemption limit`,
+                );
+              }
+              if (promo.eventId) {
+                const allMatchEvent = tiers.every(
+                  (t) => t.eventId === promo.eventId,
+                );
+                if (!allMatchEvent) {
+                  throw new BadRequestException(
+                    `Promo code "${requestedPromoCode}" does not apply to all selected events`,
+                  );
+                }
+              }
+
+              discountCents = computeDiscountCents(
+                totalCents,
+                promo.discountType,
+                promo.discountValue,
+              );
+              promoCodeId = promo.id;
+
+              await tx.promoCode.update({
+                where: { id: promo.id },
+                data: { usedCount: { increment: 1 } },
+              });
+            }
+
+            const finalTotalCents = Math.max(0, totalCents - discountCents);
             const expiresAt = new Date(
               now.getTime() + this.reservationMinutes * 60 * 1000,
             );
@@ -223,7 +288,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
                 guestEmail,
                 guestPhone,
                 guestTokenHash,
-                totalAmount: fromMinorUnits(totalCents),
+                promoCodeId,
+                discountAmount: fromMinorUnits(discountCents),
+                totalAmount: fromMinorUnits(finalTotalCents),
                 currency: 'USD',
                 status: OrderStatus.PENDING,
                 expiresAt,
@@ -351,6 +418,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             data: { remainingQuantity: { increment: item.quantity } },
           });
         }
+
+        if (order.promoCodeId && tx.promoCode?.updateMany) {
+          await tx.promoCode.updateMany({
+            where: { id: order.promoCodeId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
       } else if (order.status === OrderStatus.PAID) {
         const anyUsed = order.tickets.some(
           (t) => t.status === TicketStatus.USED,
@@ -431,7 +505,142 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       });
     });
 
-    return this.formatOrder(updatedOrder);
+    const formatted = this.formatOrder(updatedOrder);
+    const releasedTierIds = (updatedOrder.items ?? []).map(
+      (i: { ticketTypeId: string }) => i.ticketTypeId,
+    );
+    void this.waitlistService?.notifyReleasedTierSeats(releasedTierIds);
+
+    if (updatedOrder.status === OrderStatus.REFUNDED) {
+      const recipientEmail =
+        updatedOrder.user?.email || updatedOrder.guestEmail;
+      if (recipientEmail) {
+        void this.notificationsService?.sendOrderRefundedEmail({
+          orderId: updatedOrder.id,
+          recipientEmail,
+          buyerName: updatedOrder.guestName || updatedOrder.user?.firstName,
+          totalAmount: String(updatedOrder.totalAmount),
+          currency: updatedOrder.currency,
+          reason: updatedOrder.cancellationReason,
+        });
+      }
+      if (currentUser?.role === Role.ADMIN) {
+        await this.auditService?.record({
+          actorId: currentUser.id,
+          action: 'ORDER_REFUNDED',
+          entityType: 'Order',
+          entityId: updatedOrder.id,
+          metadata: {
+            amount: String(updatedOrder.totalAmount),
+            reason: updatedOrder.cancellationReason,
+          },
+        });
+      }
+    }
+
+    return formatted;
+  }
+
+  async confirmFreeOrder(
+    orderId: string,
+    currentUser?: AuthenticatedActor | null,
+    guestToken?: string | null,
+  ) {
+    await this.expireOrderIfStale(orderId);
+
+    const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          items: { include: { ticketType: { include: { event: true } } } },
+          user: { select: SAFE_USER_SELECT },
+        },
+      });
+
+      if (!order) {
+        throw new NotFoundException(`Order with ID "${orderId}" not found`);
+      }
+
+      this.assertOrderAccess(order, currentUser, guestToken);
+
+      if (order.status === OrderStatus.PAID) {
+        return tx.order.findUniqueOrThrow({
+          where: { id: orderId },
+          include: this.orderInclude(),
+        });
+      }
+
+      if (order.status !== OrderStatus.PENDING) {
+        throw new BadRequestException(
+          `Order cannot be confirmed in status "${order.status}"`,
+        );
+      }
+
+      if (toMinorUnits(order.totalAmount) > 0) {
+        throw new BadRequestException(
+          'Orders with a positive balance must complete payment via ABA PayWay',
+        );
+      }
+
+      const now = new Date();
+      await tx.order.update({
+        where: { id: orderId },
+        data: {
+          status: OrderStatus.PAID,
+          paidAt: now,
+          paymentReference: `FREE-${orderId.slice(0, 8).toUpperCase()}`,
+        },
+      });
+
+      const existingCount = await tx.ticket.count({ where: { orderId } });
+      if (existingCount === 0) {
+        for (const item of order.items) {
+          for (let i = 0; i < item.quantity; i++) {
+            const ticketId = crypto.randomUUID();
+            const ticketCode = generateTicketCode();
+            const qrPayload = signTicketCredential(
+              ticketId,
+              ticketCode,
+              this.qrSigningSecret,
+            );
+            await tx.ticket.create({
+              data: {
+                id: ticketId,
+                orderId,
+                ticketTypeId: item.ticketTypeId,
+                ticketCode,
+                qrTokenHash: hashCredential(qrPayload),
+                status: TicketStatus.VALID,
+              },
+            });
+          }
+        }
+      }
+
+      return tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: this.orderInclude(),
+      });
+    });
+
+    const formatted = this.formatOrder(updatedOrder);
+    const recipientEmail =
+      updatedOrder.user?.email || updatedOrder.guestEmail;
+    if (recipientEmail && Array.isArray(formatted.tickets)) {
+      void this.notificationsService?.sendOrderPaidEmail({
+        orderId: formatted.id,
+        recipientEmail,
+        buyerName: updatedOrder.guestName || updatedOrder.user?.firstName,
+        totalAmount: String(formatted.totalAmount),
+        currency: formatted.currency,
+        ticketCodes: formatted.tickets.map((t: any) => t.ticketCode),
+        eventTitle:
+          updatedOrder.items?.[0]?.ticketType?.event?.title || 'Event Tickets',
+        guestToken,
+      });
+    }
+
+    return formatted;
   }
 
   public assertOrderAccess(
@@ -484,7 +693,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (order) {
-      await this.releaseSingleExpiredOrder(order.id, order.items);
+      await this.releaseSingleExpiredOrder(
+        order.id,
+        order.items,
+        order.promoCodeId,
+      );
     }
   }
 
@@ -517,6 +730,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         const released = await this.releaseSingleExpiredOrder(
           order.id,
           order.items,
+          order.promoCodeId,
         );
         if (released) {
           releasedCount += 1;
@@ -534,8 +748,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private async releaseSingleExpiredOrder(
     orderId: string,
     items: Array<{ ticketTypeId: string; quantity: number }>,
+    promoCodeId?: string | null,
   ): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+    const released = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const claimed = await tx.order.updateMany({
         where: {
@@ -561,8 +776,23 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
+      if (promoCodeId && tx.promoCode?.updateMany) {
+        await tx.promoCode.updateMany({
+          where: { id: promoCodeId, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+
       return true;
     });
+
+    if (released && items.length > 0) {
+      void this.waitlistService?.notifyReleasedTierSeats(
+        items.map((i) => i.ticketTypeId),
+      );
+    }
+
+    return released;
   }
 
   private orderInclude() {

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsEmail,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -78,4 +79,24 @@ export class ValidateTicketDto {
   })
   @IsOptional()
   eventId?: string;
+}
+
+export class TransferTicketDto {
+  @ApiProperty({ example: 'friend@example.com' })
+  @IsEmail()
+  @IsNotEmpty()
+  @MaxLength(255)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  recipientEmail: string;
+
+  @ApiPropertyOptional({ example: 'Sokha Chan' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  recipientName?: string;
 }
