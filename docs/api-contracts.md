@@ -1,16 +1,16 @@
 # API Contracts — Universal E-Ticketing Platform
 
-Base API prefix: `/api/v1` (except `/` and `/health`). Interactive Swagger documentation is available at `GET /api/docs`.
+Base API prefix: `/api/v1` (except `/` and `/health`). Interactive Swagger documentation is available at `GET /api/docs` (in `production`, requires `ENABLE_SWAGGER=true`).
 
 ## Response Envelopes
 
 ### Success Envelope
-Wrapped automatically by `TransformInterceptor` for all routes except `GET /health`:
+Wrapped automatically by `TransformInterceptor` for all routes except `GET /health` and CSV download endpoints:
 ```json
 {
   "success": true,
   "data": { "...": "..." },
-  "timestamp": "2026-11-22T02:00:00.000Z"
+  "timestamp": "2026-12-13T08:00:00.000Z"
 }
 ```
 
@@ -22,18 +22,18 @@ Formatted by `AllExceptionsFilter` and `HttpExceptionFilter`:
   "statusCode": 400,
   "error": "Bad Request",
   "message": "Detailed error message or validation array",
-  "timestamp": "2026-11-22T02:00:00.000Z",
+  "timestamp": "2026-12-13T08:00:00.000Z",
   "path": "/api/v1/auth/login",
   "method": "POST"
 }
 ```
 
-## Authentication Transport
+## Authentication & CORS Transport
 Protected endpoints accept **either**:
 - `HttpOnly` session cookie `eticket_access_token` (automatically set on login/register/Google auth and cleared on logout), **or**
 - `Authorization: Bearer <accessToken>` header.
 
-Guest order & payment endpoints accept a guest token via `x-guest-token: <guestToken>` header or `?token=<guestToken>` query parameter.
+Guest order & payment endpoints accept a guest token via `x-guest-token: <guestToken>` header (allowed in CORS `allowedHeaders`) or `?token=<guestToken>` query parameter.
 
 ---
 
@@ -47,7 +47,7 @@ Performs a PostgreSQL readiness probe (`SELECT 1`). Returns `200 OK` (unwrapped 
 ```json
 {
   "status": "ok",
-  "timestamp": "2026-11-22T02:00:00.000Z",
+  "timestamp": "2026-12-13T08:00:00.000Z",
   "uptime": 124,
   "environment": "development",
   "version": "1.0.0",
@@ -74,28 +74,6 @@ Performs a PostgreSQL readiness probe (`SELECT 1`). Returns `200 OK` (unwrapped 
 | `GET` | `/api/v1/auth/me` | JWT | Default | Returns `UserProfileDto` (no `password`) |
 | `GET` | `/api/v1/auth/profile` | JWT | Default | Alias for `/api/v1/auth/me` |
 
-**Auth Response (`data`):**
-```json
-{
-  "user": {
-    "id": "a0000000-0000-0000-0000-000000000002",
-    "email": "customer@eticket.com",
-    "firstName": "Sophea",
-    "lastName": "Sreng",
-    "organizationName": null,
-    "phoneNumber": "+85512345678",
-    "avatarUrl": null,
-    "role": "CUSTOMER",
-    "isActive": true,
-    "createdAt": "2026-11-15T08:00:00.000Z",
-    "updatedAt": "2026-11-15T08:00:00.000Z"
-  },
-  "accessToken": "<jwt>",
-  "tokenType": "Bearer",
-  "expiresIn": "7d"
-}
-```
-
 ---
 
 ## 3. Events (`/api/v1/events`)
@@ -119,55 +97,71 @@ Performs a PostgreSQL readiness probe (`SELECT 1`). Returns `200 OK` (unwrapped 
 | `PATCH` | `/api/v1/tickets/types/:id` | Owner `ORGANIZER`, `ADMIN` | Update tier (`name`, `description`, `price`, `totalQuantity` — cannot drop below reserved/sold count) |
 | `DELETE` | `/api/v1/tickets/types/:id` | Owner `ORGANIZER`, `ADMIN` | Delete unused tier (`204 No Content`; blocked if orders/tickets exist) |
 | `GET` | `/api/v1/tickets/types/event/:eventId` | Optional JWT | List ticket tiers for an event |
-| `GET` | `/api/v1/tickets/my` | JWT | List all issued digital tickets for the authenticated user (with derived `qrPayload`) |
+| `GET` | `/api/v1/tickets/my` | JWT | List all issued digital tickets owned by the current user (including transferred-in tickets, with derived `qrPayload`) |
 | `GET` | `/api/v1/tickets/scanner/events` | `ADMIN`, `ORGANIZER`, `SCANNER` | List events the caller is authorized to scan |
-| `GET` | `/api/v1/tickets/validate` | Public | Endpoint usage metadata |
 | `GET` | `/api/v1/tickets/:code` | JWT (Owner / Event Organizer / Assigned Scanner / Admin) | Retrieve ticket pass details and `qrPayload` |
 | `POST` | `/api/v1/tickets/validate` | `ADMIN`, `ORGANIZER`, `SCANNER` | Throttle 60 / 60s. Validates `ticketCode` (raw code or `ETK1.` payload) and optional `eventId` atomically (`409` if already `USED`) |
-
-**Validate Ticket Request & Success (`200 OK`):**
-```json
-// Request
-{
-  "ticketCode": "ETK1.TKT-2026-VIP-001.<sig>",
-  "eventId": "b0000000-0000-0000-0000-000000000001"
-}
-```
-Returns `{ valid: true, message: "...", ticket: { ... } }` on success, `409 Conflict` on duplicate check-in, `400 Bad Request` on cancelled/tampered/event-mismatch, and `403 Forbidden` if unauthorized for the event.
+| `POST` | `/api/v1/tickets/:id/transfer` | JWT (Ticket Owner) | Throttle 15 / 60s. Transfers a `VALID` ticket to `recipientEmail`, rotating `ticketCode` and `qrTokenHash` |
 
 ---
 
 ## 5. Orders (`/api/v1/orders`)
 
-| Method | Endpoint | Auth / Access | Description |
-|---|---|---|---|
-| `POST` | `/api/v1/orders` | Optional JWT (User or Guest) | Atomically reserves inventory (`items: [{ ticketTypeId, quantity }]`). Guests must supply `guestName`, `guestEmail` (optional `guestPhone`), receiving a one-time `guestToken` in response |
-| `GET` | `/api/v1/orders` | JWT | List authenticated user's orders (auto-expires stale `PENDING` orders) |
-| `GET` | `/api/v1/orders/:id` | Owner JWT, Admin, or `x-guest-token` / `?token=` | Retrieve order details, `items`, `payments`, and `tickets` |
-| `POST` | `/api/v1/orders/:id/cancel` | Owner JWT, Admin, or `x-guest-token` / `?token=` | Cancel a `PENDING` order or refund an unused `PAID` order (`reason` optional) and atomically release inventory |
+| Method | Endpoint | Auth / Access | Throttle | Description |
+|---|---|---|---|---|
+| `POST` | `/api/v1/orders` | Optional JWT (User or Guest; `SCANNER` blocked) | 20 / 60s | Atomically reserves inventory (`items: [{ ticketTypeId, quantity }]`, optional `promoCode`). Guests must supply `guestName`, `guestEmail` (optional `guestPhone`), receiving a one-time `guestToken` |
+| `GET` | `/api/v1/orders` | JWT | Default | List authenticated user's orders (auto-expires stale `PENDING` orders) |
+| `GET` | `/api/v1/orders/:id` | Owner JWT, Admin, or `x-guest-token` / `?token=` | Default | Retrieve order details, `items`, `payments`, and `tickets` |
+| `POST` | `/api/v1/orders/:id/cancel` | Owner JWT, Admin, or `x-guest-token` / `?token=` | 20 / 60s | Cancel a `PENDING` order or refund an unused `PAID` order (`reason` optional) and atomically release inventory |
+| `POST` | `/api/v1/orders/:id/confirm-free` | Owner JWT, Admin, or `x-guest-token` / `?token=` | 20 / 60s | Confirms a `$0.00` order (e.g. after a 100% promo code) and issues QR passes |
 
 ---
 
-## 6. Payments (`/api/v1`)
+## 6. Payments & ABA PayWay (`/api/v1`)
 
 | Method | Endpoint | Auth / Access | Throttle | Description |
 |---|---|---|---|---|
-| `POST` | `/api/v1/orders/:id/payment` | Owner JWT, Admin, or `x-guest-token` / `?token=` | 20 / 60s | Process payment (`provider`: `MOCK` \| `KHQR`, optional `idempotencyKey`, `simulateOutcome`: `SUCCEEDED` \| `FAILED`). Issues tickets on success |
+| `POST` | `/api/v1/orders/:id/payment` | Owner JWT, Admin, or `x-guest-token` / `?token=` | 20 / 60s | Process dev/QA payment (`provider`: `MOCK`, optional `idempotencyKey`, `simulateOutcome`: `SUCCEEDED` \| `FAILED`). Disabled in `production` unless `ALLOW_MOCK_PAYMENTS=true` |
 | `GET` | `/api/v1/orders/:id/payment` | Owner JWT, Admin, or `x-guest-token` / `?token=` | Default | Retrieve order payment status and attempt history |
-| `POST` | `/api/v1/payments/webhook` | Public + `x-webhook-signature` HMAC-SHA256 | Default | Idempotent provider callback verifying HMAC-SHA256(`${orderId}:${providerReference}:${status}`) with `QR_SIGNING_SECRET` |
+| `POST` | `/api/v1/payments/webhook` | Public + `x-webhook-signature` HMAC-SHA256 | Default | Idempotent webhook verifying HMAC-SHA256(`${orderId}:${providerReference}:${status}`) against `WEBHOOK_SECRET` (or `QR_SIGNING_SECRET`) |
+| `POST` | `/api/v1/payments/payway/prepare` | Optional JWT or `x-guest-token` | 15 / 60s | Prepares signed ABA PayWay Checkout request from catalog prices (`orderId` or `items[]`, optional `currency`, buyer/guest details, `idempotencyKey`) |
+| `POST` | `/api/v1/payments/payway/verify` | Owner JWT, Event Organizer, Admin, or `x-guest-token` | 30 / 60s | Verifies transaction server-side via ABA PayWay `check-transaction-2` (`orderId`, optional `tranId`) and fulfills order idempotently on `APPROVED` (`00`) |
+| `POST` | `/api/v1/payments/payway/callback` | Public | 60 / 60s | Receives ABA PayWay pushback (`tran_id`, optional `apv`, `status`, `return_params`) and verifies status server-side via `check-transaction-2` |
 
 ---
 
-## 7. Organizer Studio & Team (`/api/v1/organizer`)
+## 7. Promo Codes (`/api/v1/promos`)
+
+| Method | Endpoint | Auth / Roles | Throttle | Description |
+|---|---|---|---|---|
+| `POST` | `/api/v1/promos/validate` | Optional JWT | 30 / 60s | Preview promo discount and updated total before checkout |
+| `GET` | `/api/v1/promos` | `ORGANIZER`, `ADMIN` | Default | List promo codes managed by the organizer or admin |
+| `POST` | `/api/v1/promos` | `ORGANIZER`, `ADMIN` | Default | Create a `PERCENTAGE` or `FIXED` promo code (`code`, optional `eventId`, `maxUses`, `expiresAt`) |
+| `PATCH` | `/api/v1/promos/:id` | `ORGANIZER`, `ADMIN` | Default | Update promo status (`isActive`), limits, or expiration |
+
+---
+
+## 8. Waitlist (`/api/v1`)
+
+| Method | Endpoint | Auth / Roles | Throttle | Description |
+|---|---|---|---|---|
+| `POST` | `/api/v1/events/:eventId/waitlist` | Public | 20 / 60s | Join waitlist (`ticketTypeId`, `email`, optional `name`) for a sold-out event ticket tier |
+| `GET` | `/api/v1/organizer/events/:eventId/waitlist` | Owner `ORGANIZER`, `ADMIN` | Default | List waitlist signups for an owned event |
+
+---
+
+## 9. Organizer Studio & Team (`/api/v1/organizer`)
 
 All routes require `JWT` and role `ORGANIZER` or `ADMIN` (scoped to organizer's own events unless `ADMIN`).
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/v1/organizer/dashboard` | Summary metrics (`grossRevenue`, `refundedAmount`, `netRevenue`, `ticketsSold`, `totalCheckIns`, `checkInRate`), `salesOverTime`, and `eventBreakdown` |
-| `GET` | `/api/v1/organizer/orders` | Orders referencing the organizer's events (includes buyer/guest info and ticket items) |
-| `GET` | `/api/v1/organizer/events/:eventId/analytics` | Per-event sales, tier breakdown, and check-in rate |
+| `GET` | `/api/v1/organizer/orders` | Orders referencing the organizer's events (queryable with `OrganizerQueryOrdersDto`) |
+| `GET` | `/api/v1/organizer/orders/export` | Download organizer orders as formula-safe UTF-8 CSV (`organizer-orders.csv`) |
+| `GET` | `/api/v1/organizer/events/:eventId/analytics` | Per-event sales, tier distribution, and check-in analytics |
 | `GET` | `/api/v1/organizer/events/:eventId/attendees` | Filterable attendee/ticket list (`?search=`, `?ticketTypeId=`, `?status=`) |
+| `GET` | `/api/v1/organizer/events/:eventId/attendees/export` | Download event attendees & check-in statuses as formula-safe UTF-8 CSV |
 | `GET` | `/api/v1/organizer/events/:eventId/check-ins` | Gate check-in audit log for an event |
 | `GET` | `/api/v1/organizer/events/:eventId/scanners` | List `SCANNER` accounts assigned to an event |
 | `POST` | `/api/v1/organizer/events/:eventId/scanners` | Assign existing `SCANNER` account by `email` |
@@ -178,7 +172,7 @@ All routes require `JWT` and role `ORGANIZER` or `ADMIN` (scoped to organizer's 
 
 ---
 
-## 8. System Admin (`/api/v1/admin`)
+## 10. System Admin (`/api/v1/admin`)
 
 All routes require `JWT` and role `ADMIN`.
 
@@ -187,6 +181,8 @@ All routes require `JWT` and role `ADMIN`.
 | `GET` | `/api/v1/admin/overview` | Platform-wide counts (`users.byRole`, `events`, `orders`, `tickets`) and 14-day `salesOverTime` |
 | `GET` | `/api/v1/admin/users` | Paginated user directory (`page`, `limit`, `role`, `search`) |
 | `POST` | `/api/v1/admin/users` | Create a user with any `Role` (`ADMIN`, `ORGANIZER`, `CUSTOMER`, `SCANNER`) |
-| `PATCH` | `/api/v1/admin/users/:id` | Update `role` or `isActive` (blocks self-suspension and self-demotion) |
-| `GET` | `/api/v1/admin/orders` | Paginated platform orders (`page`, `limit`, `status`, `search`) |
+| `PATCH` | `/api/v1/admin/users/:id` | Update `role` or `isActive` (blocks self-suspension and self-demotion; writes `AuditLog`) |
+| `GET` | `/api/v1/admin/orders` | Paginated platform orders (`page`, `limit`, `status`, `search`; includes PayWay `tranId` & `apv`) |
+| `POST` | `/api/v1/admin/orders/:id/refund` | Refund a `PAID` order or cancel a `PENDING` order as administrator (`reason` optional; writes `AuditLog`) |
 | `GET` | `/api/v1/admin/tickets` | Paginated platform tickets (`page`, `limit`, `status`, `search`) |
+| `GET` | `/api/v1/admin/audit-logs` | Paginated security & operations audit logs (`page`, `limit`, `action`, `entityType`, `search`) |
