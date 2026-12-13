@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import {
   AdminCreateUserDto,
+  AdminQueryAuditLogsDto,
   AdminQueryOrdersDto,
   AdminQueryTicketsDto,
   AdminQueryUsersDto,
@@ -85,5 +86,11 @@ export class AdminController {
   @ApiOperation({ summary: 'Monitor issued tickets across the platform (Admin only)' })
   listTickets(@Query() query: AdminQueryTicketsDto) {
     return this.adminService.listTickets(query);
+  }
+
+  @Get('audit-logs')
+  @ApiOperation({ summary: 'Inspect platform security and operations audit logs (Admin only)' })
+  listAuditLogs(@Query() query: AdminQueryAuditLogsDto) {
+    return this.adminService.listAuditLogs(query);
   }
 }

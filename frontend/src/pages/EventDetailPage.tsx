@@ -9,6 +9,7 @@ import {
   Layers,
   MapPin,
   ShoppingBag,
+  Tag,
   Ticket,
   User,
 } from 'lucide-react';
@@ -17,8 +18,9 @@ import { useToast } from '../contexts/ToastContext';
 import { ApiError } from '../services/api';
 import { eventsService } from '../services/events.service';
 import { ordersService } from '../services/orders.service';
+import { promosService } from '../services/promos.service';
 import { ticketsService } from '../services/tickets.service';
-import type { EventItem, TicketType } from '../types/api';
+import type { EventItem, PromoValidationResult, TicketType } from '../types/api';
 import {
   formatCurrency,
   formatDateRange,
@@ -51,6 +53,16 @@ export function EventDetailPage() {
   const [guestName, setGuestName] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoPreview, setPromoPreview] = useState<PromoValidationResult | null>(null);
+  const [promoLoading, setPromoLoading] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [waitlistTierId, setWaitlistTierId] = useState<string | null>(null);
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistName, setWaitlistName] = useState('');
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+  const [waitlistJoinedTier, setWaitlistJoinedTier] = useState<string | null>(null);
+  const [waitlistError, setWaitlistError] = useState<string | null>(null);
 
   const loadEvent = useCallback(async (isMounted?: () => boolean) => {
     if (!id) return;
@@ -109,6 +121,54 @@ export function EventDetailPage() {
   const isEventOpenForSale =
     event?.status === 'PUBLISHED' && new Date(event.endDate) > new Date();
 
+  async function handleApplyPromo() {
+    if (!promoCodeInput.trim() || selectedItems.length === 0) return;
+    try {
+      setPromoLoading(true);
+      setPromoError(null);
+      const res = await promosService.validate({
+        code: promoCodeInput.trim(),
+        items: selectedItems.map((i) => ({
+          ticketTypeId: i.tier.id,
+          quantity: i.quantity,
+        })),
+      });
+      setPromoPreview(res);
+      showToast(`Promo "${res.code}" applied (-${formatCurrency(res.discountAmount)}).`, {
+        variant: 'success',
+      });
+    } catch (err) {
+      setPromoPreview(null);
+      setPromoError(err instanceof ApiError ? err.message : 'Invalid promo code.');
+    } finally {
+      setPromoLoading(false);
+    }
+  }
+
+  async function handleJoinWaitlist(tierId: string) {
+    if (!event || !waitlistEmail.trim()) return;
+    try {
+      setWaitlistBusy(true);
+      setWaitlistError(null);
+      await eventsService.joinWaitlist(event.id, {
+        ticketTypeId: tierId,
+        email: waitlistEmail.trim(),
+        name: waitlistName.trim() || undefined,
+      });
+      setWaitlistJoinedTier(tierId);
+      setWaitlistTierId(null);
+      showToast('Added to waitlist! You will be notified if seats open.', {
+        variant: 'success',
+      });
+    } catch (err) {
+      setWaitlistError(
+        err instanceof ApiError ? err.message : 'Unable to join waitlist.',
+      );
+    } finally {
+      setWaitlistBusy(false);
+    }
+  }
+
   async function handleCheckout() {
     setOrderError(null);
     if (selectedItems.length === 0) return;
@@ -138,6 +198,11 @@ export function EventDetailPage() {
           ticketTypeId: i.tier.id,
           quantity: i.quantity,
         })),
+        ...(promoPreview?.code
+          ? { promoCode: promoPreview.code }
+          : promoCodeInput.trim()
+            ? { promoCode: promoCodeInput.trim() }
+            : {}),
         ...(!isAuthenticated
           ? {
               guestName: guestName.trim(),
@@ -433,11 +498,94 @@ export function EventDetailPage() {
                         max={maxSelectable}
                         disabled={!isEventOpenForSale || tier.remainingQuantity <= 0}
                         label={tier.name}
-                        onChange={(nextQty) =>
-                          setQuantities((prev) => ({ ...prev, [tier.id]: nextQty }))
-                        }
+                        onChange={(nextQty) => {
+                          setQuantities((prev) => ({ ...prev, [tier.id]: nextQty }));
+                          setPromoPreview(null);
+                        }}
                       />
                     </div>
+
+                    {tier.remainingQuantity <= 0 && isEventOpenForSale && (
+                      <div style={{ marginTop: 10 }}>
+                        {waitlistJoinedTier === tier.id ? (
+                          <div
+                            style={{
+                              fontSize: '0.78rem',
+                              color: '#087F5B',
+                              fontWeight: 600,
+                              padding: '6px 10px',
+                              borderRadius: 8,
+                              background: '#E7F5EE',
+                            }}
+                          >
+                            On waitlist — we&apos;ll email you if tickets open!
+                          </div>
+                        ) : waitlistTierId === tier.id ? (
+                          <div
+                            style={{
+                              padding: 10,
+                              borderRadius: 10,
+                              background: '#F6F8F5',
+                              border: '1px solid var(--color-border)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 8,
+                            }}
+                          >
+                            {waitlistError && (
+                              <span style={{ fontSize: '0.76rem', color: '#B91C1C' }}>
+                                {waitlistError}
+                              </span>
+                            )}
+                            <input
+                              type="email"
+                              className="input"
+                              placeholder="Your email for waitlist alert"
+                              aria-label="Waitlist email address"
+                              value={waitlistEmail}
+                              onChange={(e) => setWaitlistEmail(e.target.value)}
+                            />
+                            <input
+                              type="text"
+                              className="input"
+                              placeholder="Full name (optional)"
+                              aria-label="Waitlist full name"
+                              value={waitlistName}
+                              onChange={(e) => setWaitlistName(e.target.value)}
+                            />
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setWaitlistTierId(null)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={waitlistBusy || !waitlistEmail.trim()}
+                                onClick={() => handleJoinWaitlist(tier.id)}
+                              >
+                                {waitlistBusy ? 'Joining...' : 'Join Waitlist'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setWaitlistError(null);
+                              setWaitlistEmail((prev) => prev || user?.email || '');
+                              setWaitlistTierId(tier.id);
+                            }}
+                          >
+                            Join Waitlist
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     <div className="progress-track">
                       <div className="progress-fill" style={{ width: `${pct}%` }} />
@@ -480,6 +628,56 @@ export function EventDetailPage() {
                 </div>
               ))}
 
+              {selectedItems.length > 0 && isEventOpenForSale && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                  <label
+                    htmlFor="event-promo-code"
+                    style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}
+                  >
+                    Promo Code (optional)
+                  </label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      id="event-promo-code"
+                      type="text"
+                      className="input"
+                      placeholder="Enter promo code"
+                      value={promoCodeInput}
+                      onChange={(e) => {
+                        setPromoCodeInput(e.target.value.toUpperCase());
+                        setPromoError(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={promoLoading || !promoCodeInput.trim()}
+                      onClick={handleApplyPromo}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <Tag size={14} />
+                      <span>{promoLoading ? 'Checking...' : 'Apply'}</span>
+                    </button>
+                  </div>
+                  {promoError && (
+                    <span style={{ fontSize: '0.78rem', color: '#B91C1C' }}>{promoError}</span>
+                  )}
+                  {promoPreview && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        fontSize: '0.84rem',
+                        color: '#087F5B',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span>Promo Discount ({promoPreview.code})</span>
+                      <span>-{formatCurrency(promoPreview.discountAmount)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div
                 style={{
                   display: 'flex',
@@ -493,7 +691,9 @@ export function EventDetailPage() {
                   Total ({totalSelectedCount} ticket{totalSelectedCount === 1 ? '' : 's'})
                 </span>
                 <strong style={{ color: 'var(--color-primary)' }}>
-                  {formatCurrency(subtotalCents / 100)}
+                  {formatCurrency(
+                    promoPreview ? Number(promoPreview.totalAmount) : subtotalCents / 100,
+                  )}
                 </strong>
               </div>
 

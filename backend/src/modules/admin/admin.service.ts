@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import {
@@ -13,10 +14,12 @@ import {
   TicketStatus,
 } from '@prisma/client';
 import { fromMinorUnits, toMinorUnits } from '../../common/utils/money.util';
+import { AuditService } from '../audit/audit.service';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AdminCreateUserDto,
+  AdminQueryAuditLogsDto,
   AdminQueryUsersDto,
   AdminRefundOrderDto,
   AdminUpdateUserDto,
@@ -40,6 +43,7 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ordersService: OrdersService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   async getOverview() {
@@ -275,7 +279,7 @@ export class AdminService {
       throw new NotFoundException(`User with ID "${targetUserId}" not found`);
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: targetUserId },
       data: {
         role: dto.role,
@@ -283,6 +287,22 @@ export class AdminService {
       },
       select: SAFE_USER_SELECT,
     });
+
+    await this.auditService?.record({
+      actorId: actingAdminId,
+      action: 'USER_UPDATED',
+      entityType: 'User',
+      entityId: targetUserId,
+      metadata: {
+        email: existing.email,
+        previousRole: existing.role,
+        nextRole: updated.role,
+        previousActive: existing.isActive,
+        nextActive: updated.isActive,
+      },
+    });
+
+    return updated;
   }
 
   async createUser(dto: AdminCreateUserDto) {
@@ -298,7 +318,7 @@ export class AdminService {
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         email,
         password: passwordHash,
@@ -316,6 +336,15 @@ export class AdminService {
         },
       },
     });
+
+    await this.auditService?.record({
+      action: 'USER_CREATED_BY_ADMIN',
+      entityType: 'User',
+      entityId: created.id,
+      metadata: { email: created.email, role: created.role },
+    });
+
+    return created;
   }
 
   async listOrders(params: {
@@ -511,5 +540,15 @@ export class AdminService {
       { reason: dto.reason || 'Refunded by administrator' },
       { id: actingAdminId, role: Role.ADMIN },
     );
+  }
+
+  listAuditLogs(query: AdminQueryAuditLogsDto) {
+    if (!this.auditService) {
+      return {
+        items: [],
+        meta: { total: 0, page: 1, limit: 25, totalPages: 1 },
+      };
+    }
+    return this.auditService.listLogs(query);
   }
 }

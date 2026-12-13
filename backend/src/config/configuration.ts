@@ -31,6 +31,14 @@ export interface PayWayConfig {
   enablePaymentGate: boolean;
 }
 
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -45,6 +53,7 @@ export interface AppConfig {
   orders: OrderConfig;
   google: GoogleConfig;
   payway: PayWayConfig;
+  smtp?: SmtpConfig;
 }
 
 export const DEFAULT_PAYWAY_SANDBOX_PURCHASE_URL =
@@ -111,6 +120,15 @@ export default (): AppConfig => {
       enabledCurrencies:
         enabledCurrencies.length > 0 ? enabledCurrencies : ['USD'],
       enablePaymentGate: process.env.PAYWAY_ENABLE_PAYMENT_GATE === 'true',
+    },
+    smtp: {
+      host: (process.env.SMTP_HOST || '').trim(),
+      port: parseInt(process.env.SMTP_PORT || '587', 10) || 587,
+      user: (process.env.SMTP_USER || '').trim(),
+      pass: (process.env.SMTP_PASS || '').trim(),
+      from: (
+        process.env.SMTP_FROM || 'Universal E-Ticket <noreply@eticket.com.kh>'
+      ).trim(),
     },
   };
 };

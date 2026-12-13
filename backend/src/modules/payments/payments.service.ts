@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,6 +21,7 @@ import {
   signTicketCredential,
 } from '../../common/utils/qr-credential.util';
 import { AuthenticatedActor } from '../events/events.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -45,6 +47,7 @@ export class PaymentsService {
     private readonly configService: ConfigService,
     private readonly ordersService: OrdersService,
     mockProvider: MockPaymentProvider,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {
     this.qrSigningSecret =
       this.configService.get<string>('jwt.qrSigningSecret') ||
@@ -244,7 +247,7 @@ export class PaymentsService {
     idempotencyKey: string,
     execution: PaymentExecutionResult,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const settled = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: { items: true },
@@ -349,6 +352,7 @@ export class PaymentsService {
       const fullOrder = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: {
+          user: { select: { id: true, email: true, firstName: true, lastName: true } },
           items: { include: { ticketType: { include: { event: true } } } },
           payments: { orderBy: { createdAt: 'desc' } },
           tickets: {
@@ -364,6 +368,23 @@ export class PaymentsService {
         order: this.ordersService.formatOrder(fullOrder),
       };
     });
+
+    const formattedOrder = settled.order as any;
+    const recipientEmail = formattedOrder?.user?.email || formattedOrder?.guestEmail;
+    if (recipientEmail && Array.isArray(formattedOrder?.tickets)) {
+      void this.notificationsService?.sendOrderPaidEmail({
+        orderId: formattedOrder.id,
+        recipientEmail,
+        buyerName: formattedOrder.guestName || formattedOrder.user?.firstName,
+        totalAmount: String(formattedOrder.totalAmount),
+        currency: formattedOrder.currency || 'USD',
+        ticketCodes: formattedOrder.tickets.map((t: any) => t.ticketCode),
+        eventTitle:
+          formattedOrder.items?.[0]?.ticketType?.event?.title || 'Event Tickets',
+      });
+    }
+
+    return settled;
   }
 
   private ensureOrderPayable(status: OrderStatus, expiresAt: Date | null) {

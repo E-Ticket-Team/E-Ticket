@@ -13,6 +13,10 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { OrganizerModule } from './modules/organizer/organizer.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { WaitlistModule } from './modules/waitlist/waitlist.module';
+import { PromosModule } from './modules/promos/promos.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -31,6 +35,9 @@ import { AppController } from './app.controller';
       },
     ]),
     PrismaModule,
+    NotificationsModule,
+    AuditModule,
+    WaitlistModule,
     HealthModule,
     AuthModule,
     EventsModule,
@@ -38,6 +45,7 @@ import { AppController } from './app.controller';
     OrdersModule,
     PaymentsModule,
     OrganizerModule,
+    PromosModule,
     AdminModule,
   ],
   providers: [

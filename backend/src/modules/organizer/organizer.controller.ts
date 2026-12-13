@@ -8,8 +8,10 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -48,6 +50,24 @@ export class OrganizerController {
     return this.organizerService.getDashboard(user);
   }
 
+  @Get('orders/export')
+  @ApiOperation({
+    summary: 'Export organizer ticket sales and orders as CSV',
+  })
+  async exportOrders(
+    @CurrentUser() user: AuthenticatedActor,
+    @Query() query: OrganizerQueryOrdersDto,
+    @Res() res: Response,
+  ) {
+    const csv = await this.organizerService.buildOrdersCsv(user, query);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="organizer-orders.csv"',
+    );
+    res.send(csv);
+  }
+
   @Get('orders')
   @ApiOperation({
     summary: 'List orders referencing the organizer events',
@@ -68,6 +88,30 @@ export class OrganizerController {
     @CurrentUser() user: AuthenticatedActor,
   ) {
     return this.organizerService.getEventAnalytics(eventId, user);
+  }
+
+  @Get('events/:eventId/attendees/export')
+  @ApiOperation({
+    summary: 'Export attendees and check-in statuses for an owned event as CSV',
+  })
+  async exportEventAttendees(
+    @Param('eventId') eventId: string,
+    @CurrentUser() user: AuthenticatedActor,
+    @Query() query: OrganizerQueryAttendeesDto,
+    @Res() res: Response,
+  ) {
+    const csv = await this.organizerService.buildAttendeesCsv(
+      eventId,
+      user,
+      query,
+    );
+    const safeId = eventId.replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="attendees-${safeId || 'event'}.csv"`,
+    );
+    res.send(csv);
   }
 
   @Get('events/:eventId/attendees')

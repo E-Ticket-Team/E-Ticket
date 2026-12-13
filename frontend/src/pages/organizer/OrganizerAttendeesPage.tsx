@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Search, Users } from 'lucide-react';
+import { Download, Search, Users } from 'lucide-react';
 import { ApiError } from '../../services/api';
 import { eventsService } from '../../services/events.service';
 import { organizerService } from '../../services/organizer.service';
@@ -81,6 +81,22 @@ export function OrganizerAttendeesPage({
 
   const currentEvent = events.find((e) => e.id === selectedEventId);
   const tiers = currentEvent?.ticketTypes ?? [];
+  const [exportingCsv, setExportingCsv] = useState(false);
+
+  async function handleExportCsv() {
+    if (!selectedEventId) return;
+    try {
+      setExportingCsv(true);
+      await organizerService.downloadAttendeesCsv(selectedEventId, {
+        search,
+        status: statusFilter,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to export attendees CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  }
 
   return (
     <OrganizerWorkspaceLayout
@@ -172,6 +188,18 @@ export function OrganizerAttendeesPage({
                 </select>
               </div>
             </>
+          )}
+
+          {!checkInsOnly && selectedEventId && (
+            <button
+              type="button"
+              disabled={exportingCsv}
+              onClick={handleExportCsv}
+              className="btn btn-secondary btn-sm"
+            >
+              <Download size={14} />
+              <span>{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+            </button>
           )}
         </div>
 

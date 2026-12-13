@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Building2,
   CalendarDays,
+  History,
   LayoutDashboard,
   Plus,
   Receipt,
@@ -20,6 +21,7 @@ import {
   type AdminTab,
   type DonutMode,
 } from '../../components/admin/admin.constants';
+import { AdminAuditTab } from '../../components/admin/AdminAuditTab';
 import { AdminEventsTab } from '../../components/admin/AdminEventsTab';
 import { AdminOrdersTab } from '../../components/admin/AdminOrdersTab';
 import { AdminOverviewTab } from '../../components/admin/AdminOverviewTab';
@@ -43,6 +45,7 @@ import { paymentsService } from '../../services/payments.service';
 import type {
   AdminOverviewData,
   AdminUserRow,
+  AuditLogEntry,
   EventItem,
   EventStatus,
   OrderStatus,
@@ -151,6 +154,21 @@ export function AdminDashboardPage({
   const [ticketStatusFilter, setTicketStatusFilter] = useState<TicketStatus | 'ALL'>('ALL');
   const [ticketsLoading, setTicketsLoading] = useState(false);
 
+  // Audit Log state
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditMeta, setAuditMeta] = useState<PaginationMeta>({
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+  });
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditSearch, setAuditSearch] = useState('');
+  const debouncedAuditSearch = useDebounce(auditSearch, 300);
+  const [auditActionFilter, setAuditActionFilter] = useState('');
+  const [auditEntityTypeFilter, setAuditEntityTypeFilter] = useState('');
+  const [auditLoading, setAuditLoading] = useState(false);
+
   const loadOverview = useCallback(async () => {
     try {
       setOverviewLoading(true);
@@ -238,6 +256,25 @@ export function AdminDashboardPage({
     }
   }, [ticketsPage, ticketStatusFilter, debouncedTicketSearch]);
 
+  const loadAuditLogs = useCallback(async () => {
+    try {
+      setAuditLoading(true);
+      const res = await adminService.listAuditLogs({
+        page: auditPage,
+        limit: 20,
+        action: auditActionFilter || undefined,
+        entityType: auditEntityTypeFilter || undefined,
+        search: debouncedAuditSearch,
+      });
+      setAuditLogs(res.items);
+      setAuditMeta(res.meta);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to load audit logs.');
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditPage, auditActionFilter, auditEntityTypeFilter, debouncedAuditSearch]);
+
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
@@ -267,6 +304,12 @@ export function AdminDashboardPage({
   }, [tab, loadTickets]);
 
   useEffect(() => {
+    if (tab === 'audit') {
+      loadAuditLogs();
+    }
+  }, [tab, loadAuditLogs]);
+
+  useEffect(() => {
     if (tab !== 'orders' || !autoRefreshOrders) return;
     const timer = window.setInterval(() => {
       loadOrders();
@@ -280,6 +323,7 @@ export function AdminDashboardPage({
     if (tab === 'events') tasks.push(loadEvents());
     if (tab === 'users') tasks.push(loadUsers());
     if (tab === 'tickets') tasks.push(loadTickets());
+    if (tab === 'audit') tasks.push(loadAuditLogs());
     await Promise.all(tasks);
     showToast('Platform data refreshed.', { variant: 'info' });
   }
@@ -452,6 +496,13 @@ export function AdminDashboardPage({
       icon: <Ticket size={17} />,
       active: tab === 'tickets',
       onClick: () => selectTab('tickets'),
+    },
+    {
+      id: 'audit',
+      label: 'Audit Logs',
+      icon: <History size={17} />,
+      active: tab === 'audit',
+      onClick: () => selectTab('audit'),
     },
   ];
 
@@ -741,6 +792,30 @@ export function AdminDashboardPage({
             setTicketsPage(1);
           }}
           onPageChange={setTicketsPage}
+        />
+      )}
+
+      {tab === 'audit' && (
+        <AdminAuditTab
+          logs={auditLogs}
+          meta={auditMeta}
+          loading={auditLoading}
+          search={auditSearch}
+          actionFilter={auditActionFilter}
+          entityTypeFilter={auditEntityTypeFilter}
+          onSearchChange={(q) => {
+            setAuditSearch(q);
+            setAuditPage(1);
+          }}
+          onActionFilterChange={(action) => {
+            setAuditActionFilter(action);
+            setAuditPage(1);
+          }}
+          onEntityTypeFilterChange={(entityType) => {
+            setAuditEntityTypeFilter(entityType);
+            setAuditPage(1);
+          }}
+          onPageChange={setAuditPage}
         />
       )}
 

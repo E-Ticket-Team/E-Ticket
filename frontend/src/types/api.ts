@@ -140,6 +140,9 @@ export interface TicketDetail {
   ticketCode: string;
   qrPayload?: string;
   qrCode?: string | null;
+  ownerUserId?: string | null;
+  transferredToEmail?: string | null;
+  transferredAt?: string | null;
   status: TicketStatus;
   usedAt: string | null;
   checkedInById?: string | null;
@@ -157,6 +160,8 @@ export interface OrderSummary {
   guestEmail?: string | null;
   guestPhone?: string | null;
   guestToken?: string;
+  promoCodeId?: string | null;
+  discountAmount?: string | number;
   totalAmount: string | number;
   currency: string;
   status: OrderStatus;
@@ -379,6 +384,66 @@ export interface OrganizerTeamMember {
     status: EventStatus;
     assignedAt: string;
   }>;
+}
+
+export type DiscountType = 'PERCENTAGE' | 'FIXED';
+
+export interface PromoCodeRecord {
+  id: string;
+  code: string;
+  discountType: DiscountType;
+  discountValue: string | number;
+  eventId: string | null;
+  maxUses: number | null;
+  usedCount: number;
+  isActive: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  event?: { id: string; title: string } | null;
+}
+
+export interface PromoValidationResult {
+  valid: boolean;
+  code: string;
+  discountType: DiscountType;
+  discountValue: string;
+  subtotalAmount: string;
+  discountAmount: string;
+  totalAmount: string;
+}
+
+export interface WaitlistEntry {
+  id: string;
+  eventId: string;
+  ticketTypeId: string;
+  email: string;
+  name: string | null;
+  notifiedAt: string | null;
+  createdAt: string;
+  ticketType?: { id: string; name: string; remainingQuantity: number };
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+  actor?: {
+    id: string;
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+    role: Role;
+  } | null;
+}
+
+export interface TransferTicketResult {
+  transferred: boolean;
+  message: string;
+  ticket: TicketDetail;
 }
 
 export interface ApiSuccessEnvelope<T> {

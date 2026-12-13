@@ -24,7 +24,11 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedActor } from '../events/events.service';
-import { CreateTicketTypeDto, ValidateTicketDto } from './dto/create-ticket.dto';
+import {
+  CreateTicketTypeDto,
+  TransferTicketDto,
+  ValidateTicketDto,
+} from './dto/create-ticket.dto';
 import { UpdateTicketTypeDto } from './dto/update-ticket-type.dto';
 import { TicketsService } from './tickets.service';
 
@@ -151,5 +155,21 @@ export class TicketsController {
     @CurrentUser() user: AuthenticatedActor,
   ) {
     return this.ticketsService.validateTicket(dto, user);
+  }
+
+  @Post(':id/transfer')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Transfer a valid ticket pass to another email and rotate QR credential',
+  })
+  transferTicket(
+    @Param('id') ticketId: string,
+    @Body() dto: TransferTicketDto,
+    @CurrentUser() user: AuthenticatedActor,
+  ) {
+    return this.ticketsService.transferTicket(ticketId, dto, user);
   }
 }

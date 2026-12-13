@@ -1,6 +1,6 @@
 import type { Role } from '../../types/api';
 
-export type AdminTab = 'overview' | 'events' | 'users' | 'orders' | 'tickets';
+export type AdminTab = 'overview' | 'events' | 'users' | 'orders' | 'tickets' | 'audit';
 export type DonutMode = 'tickets' | 'orders' | 'users';
 
 export const ADMIN_TAB_ROUTES: Record<AdminTab, string> = {
@@ -9,6 +9,7 @@ export const ADMIN_TAB_ROUTES: Record<AdminTab, string> = {
   users: '/admin/users',
   orders: '/admin/orders',
   tickets: '/admin/tickets',
+  audit: '/admin/audit',
 };
 
 export const ADMIN_TAB_TITLES: Record<AdminTab, string> = {
@@ -17,6 +18,7 @@ export const ADMIN_TAB_TITLES: Record<AdminTab, string> = {
   users: 'Users & Role Access',
   orders: 'Orders Monitor',
   tickets: 'Tickets Monitor',
+  audit: 'Audit Logs',
 };
 
 export const ROLE_CAPABILITIES: Record<Role, { title: string; summary: string }> = {

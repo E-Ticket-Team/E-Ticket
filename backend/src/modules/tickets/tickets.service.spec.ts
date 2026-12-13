@@ -32,7 +32,11 @@ describe('TicketsService', () => {
     ticket: {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
+    },
+    user: {
+      findUnique: jest.fn(),
     },
     eventScanner: {
       findUnique: jest.fn(),
@@ -214,5 +218,77 @@ describe('TicketsService', () => {
         { id: organizerId, role: Role.ORGANIZER },
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('transfers a valid paid ticket, rotates ticketCode & qrTokenHash, and blocks scanner recipients', async () => {
+    const futureEvent = {
+      id: eventId,
+      title: 'Expo',
+      organizerId,
+      status: EventStatus.PUBLISHED,
+      startDate: new Date(Date.now() + 86400000),
+    };
+
+    mockTx.ticket.findUnique.mockResolvedValue({
+      id: ticketId,
+      ticketCode,
+      qrTokenHash: tokenHash,
+      ownerUserId: 'cust-1',
+      transferredToEmail: null,
+      status: TicketStatus.VALID,
+      ticketType: { eventId, event: futureEvent },
+      order: {
+        status: OrderStatus.PAID,
+        userId: 'cust-1',
+        user: { id: 'cust-1', email: 'cust-1@eticket.com' },
+      },
+    });
+    mockTx.user.findUnique.mockResolvedValueOnce({
+      id: 'scanner-1',
+      role: Role.SCANNER,
+      isActive: true,
+      email: 'scan@eticket.com',
+    });
+
+    await expect(
+      service.transferTicket(
+        ticketId,
+        { recipientEmail: 'scan@eticket.com' },
+        { id: 'cust-1', role: Role.CUSTOMER },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    mockTx.user.findUnique.mockResolvedValueOnce({
+      id: 'cust-2',
+      role: Role.CUSTOMER,
+      isActive: true,
+      email: 'friend@eticket.com',
+    });
+    mockTx.ticket.update.mockImplementation(async ({ data }: any) => ({
+      id: ticketId,
+      ...data,
+      status: TicketStatus.VALID,
+      ticketType: { event: futureEvent },
+      order: { user: { id: 'cust-1', email: 'cust-1@eticket.com' } },
+    }));
+
+    const res: any = await service.transferTicket(
+      ticketId,
+      { recipientEmail: 'friend@eticket.com', recipientName: 'Friend' },
+      { id: 'cust-1', role: Role.CUSTOMER },
+    );
+
+    expect(res.transferred).toBe(true);
+    expect(res.ticket.ticketCode).not.toBe(ticketCode);
+    expect(res.ticket.transferredToEmail).toBe('friend@eticket.com');
+    expect((res.ticket as any).qrTokenHash).toBeUndefined();
+    expect(mockTx.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          ownerUserId: 'cust-2',
+          transferredToEmail: 'friend@eticket.com',
+        }),
+      }),
+    );
   });
 });

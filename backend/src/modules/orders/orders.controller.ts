@@ -91,4 +91,25 @@ export class OrdersController {
       guestTokenHeader || guestTokenQuery || null,
     );
   }
+
+  @Post(':id/confirm-free')
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Confirm a $0.00 order (after 100% promo code) and issue QR passes',
+  })
+  confirmFree(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedActor | null,
+    @Headers('x-guest-token') guestTokenHeader?: string,
+    @Query('token') guestTokenQuery?: string,
+  ) {
+    return this.ordersService.confirmFreeOrder(
+      id,
+      user,
+      guestTokenHeader || guestTokenQuery || null,
+    );
+  }
 }

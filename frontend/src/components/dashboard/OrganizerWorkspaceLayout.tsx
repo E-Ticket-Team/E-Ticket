@@ -7,6 +7,7 @@ import {
   Receipt,
   ScanLine,
   ShieldCheck,
+  Tag,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -63,6 +64,12 @@ export function OrganizerWorkspaceLayout({
       label: 'Create Event',
       to: '/organizer/events/new',
       icon: <PlusCircle size={17} />,
+    },
+    {
+      id: 'promos',
+      label: 'Promo Codes',
+      to: '/organizer/promos',
+      icon: <Tag size={17} />,
     },
   ];
 

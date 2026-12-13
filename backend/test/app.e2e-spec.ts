@@ -24,6 +24,8 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
   const scannerEmail = `scan-${uniqueSuffix}@eticket.com`;
   const adminEmail = `admin-e2e-${uniqueSuffix}@eticket.com`;
   const guestBuyerEmail = `guest-${uniqueSuffix}@gmail.com`;
+  const recipientEmail = `recipient-${uniqueSuffix}@eticket.com`;
+  const waitlistEmail = `waitlist-${uniqueSuffix}@eticket.com`;
   const password = 'Password123!';
 
   let organizerToken: string;
@@ -98,6 +100,7 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
   afterAll(async () => {
     if (createdEventId) {
       await prisma.eventScanner.deleteMany({ where: { eventId: createdEventId } });
+      await prisma.waitlistEntry.deleteMany({ where: { eventId: createdEventId } });
     }
     await prisma.ticket.deleteMany({
       where: {
@@ -105,7 +108,7 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
           {
             order: {
               user: {
-                email: { in: [customerEmail, organizerEmail, scannerEmail] },
+                email: { in: [customerEmail, organizerEmail, scannerEmail, recipientEmail] },
               },
             },
           },
@@ -113,6 +116,9 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
             order: {
               guestEmail: guestBuyerEmail,
             },
+          },
+          {
+            transferredToEmail: recipientEmail,
           },
         ],
       },
@@ -134,11 +140,29 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
       },
     });
     if (createdEventId) {
+      await prisma.promoCode.deleteMany({ where: { eventId: createdEventId } });
       await prisma.event.deleteMany({ where: { id: createdEventId } });
     }
+    await prisma.auditLog.deleteMany({
+      where: {
+        actor: {
+          email: {
+            in: [customerEmail, organizerEmail, scannerEmail, adminEmail, recipientEmail],
+          },
+        },
+      },
+    });
     await prisma.user.deleteMany({
       where: {
-        email: { in: [customerEmail, organizerEmail, scannerEmail, adminEmail] },
+        email: {
+          in: [
+            customerEmail,
+            organizerEmail,
+            scannerEmail,
+            adminEmail,
+            recipientEmail,
+          ],
+        },
       },
     });
     await app.close();
@@ -920,5 +944,225 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
       .expect(201);
 
     await prisma.event.delete({ where: { id: seededStyleEvent.id } });
+  });
+
+  it('supports Phase 4 promo codes, $0 free confirmation, waitlist signup, ticket transfer with QR rotation, CSV export escaping, and audit logs', async () => {
+    const saveCode = `SAVE20E2E${uniqueSuffix.slice(-4)}`;
+    const freeCode = `FREE100E2E${uniqueSuffix.slice(-4)}`;
+
+    const phase4TierRes = await request(app.getHttpServer())
+      .post('/api/v1/tickets/types')
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .send({
+        eventId: createdEventId,
+        name: 'Phase 4 Promo Tier',
+        price: 25,
+        totalQuantity: 20,
+      })
+      .expect(201);
+    const phase4TierId = phase4TierRes.body.data.id;
+
+    // 1. Organizer creates a 20%-off (maxUses=1) and a 100%-off promo code
+    await request(app.getHttpServer())
+      .post('/api/v1/promos')
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .send({
+        code: saveCode,
+        discountType: 'PERCENTAGE',
+        discountValue: 20,
+        eventId: createdEventId,
+        maxUses: 1,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/promos')
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .send({
+        code: freeCode,
+        discountType: 'PERCENTAGE',
+        discountValue: 100,
+        eventId: createdEventId,
+      })
+      .expect(201);
+
+    // 2. Public preview validates discount amount accurately
+    const previewRes = await request(app.getHttpServer())
+      .post('/api/v1/promos/validate')
+      .send({
+        code: saveCode,
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+      })
+      .expect(200);
+
+    expect(previewRes.body.data.valid).toBe(true);
+    expect(Number(previewRes.body.data.discountAmount)).toBeGreaterThan(0);
+
+    // 3. Cancel pending order restores promo maxUses quota
+    const promoOrderRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+        promoCode: saveCode,
+      })
+      .expect(201);
+
+    // Second order while maxUses=1 is exhausted -> 409 Conflict
+    await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+        promoCode: saveCode,
+      })
+      .expect(409);
+
+    // Cancelling releases both inventory and promo redemption slot
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${promoOrderRes.body.data.id}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ reason: 'Release promo slot test' })
+      .expect(200);
+
+    const reusedPromoOrder = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+        promoCode: saveCode,
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${reusedPromoOrder.body.data.id}/cancel`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ reason: 'Cleanup' })
+      .expect(200);
+
+    // 4. 100%-off promo -> $0 totalAmount -> confirm-free issues ticket immediately
+    const freeOrderRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+        promoCode: freeCode,
+      })
+      .expect(201);
+
+    expect(Number(freeOrderRes.body.data.totalAmount)).toBe(0);
+
+    const confirmedFreeRes = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${freeOrderRes.body.data.id}/confirm-free`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(200);
+
+    expect(confirmedFreeRes.body.data.status).toBe('PAID');
+    expect(confirmedFreeRes.body.data.tickets).toHaveLength(1);
+    const originalTicketId = confirmedFreeRes.body.data.tickets[0].id;
+    const originalQrPayload = confirmedFreeRes.body.data.tickets[0].qrPayload;
+
+    // 5. Transfer ticket to registered recipient -> rotates QR & invalidates old pass
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        email: recipientEmail,
+        password,
+        firstName: 'Recipient',
+        lastName: 'Buyer',
+      })
+      .expect(201);
+
+    const recipientLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: recipientEmail, password })
+      .expect(200);
+    const recipientToken = recipientLogin.body.data.accessToken;
+
+    const transferRes = await request(app.getHttpServer())
+      .post(`/api/v1/tickets/${originalTicketId}/transfer`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ recipientEmail, recipientName: 'Recipient Buyer' })
+      .expect(200);
+
+    expect(transferRes.body.data.transferred).toBe(true);
+    expect(transferRes.body.data.ticket.qrPayload).not.toBe(originalQrPayload);
+
+    // Old QR pass fails gate validation after transfer
+    await request(app.getHttpServer())
+      .post('/api/v1/tickets/validate')
+      .set('Authorization', `Bearer ${scannerToken}`)
+      .send({ ticketCode: originalQrPayload })
+      .expect(404);
+
+    // Recipient sees transferred ticket in wallet
+    const recipientWalletRes = await request(app.getHttpServer())
+      .get('/api/v1/tickets/my')
+      .set('Authorization', `Bearer ${recipientToken}`)
+      .expect(200);
+    expect(
+      recipientWalletRes.body.data.some((t: any) => t.id === originalTicketId),
+    ).toBe(true);
+
+    // 6. Waitlist signup on sold-out tier
+    const soldOutTier = await prisma.ticketType.create({
+      data: {
+        eventId: createdEventId,
+        name: 'Sold Out Tier',
+        price: '15.00',
+        totalQuantity: 1,
+        remainingQuantity: 0,
+      },
+    });
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/events/${createdEventId}/waitlist`)
+      .send({
+        ticketTypeId: soldOutTier.id,
+        email: waitlistEmail,
+        name: 'Waitlist Fan',
+      })
+      .expect(200);
+
+    const waitlistListRes = await request(app.getHttpServer())
+      .get(`/api/v1/organizer/events/${createdEventId}/waitlist`)
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .expect(200);
+
+    expect(
+      waitlistListRes.body.data.some((w: any) => w.email === waitlistEmail),
+    ).toBe(true);
+
+    // 7. Formula-injected guest buyer name is neutralized in Organizer Orders CSV export
+    const csvProbeOrder = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .send({
+        items: [{ ticketTypeId: phase4TierId, quantity: 1 }],
+        guestName: '=CMD("calc")',
+        guestEmail: guestBuyerEmail,
+      })
+      .expect(201);
+
+    const csvRes = await request(app.getHttpServer())
+      .get('/api/v1/organizer/orders/export')
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .expect(200);
+
+    expect(csvRes.headers['content-type']).toContain('text/csv');
+    expect(csvRes.text).toContain('\'=CMD(');
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${csvProbeOrder.body.data.id}/cancel`)
+      .set('x-guest-token', csvProbeOrder.body.data.guestToken)
+      .send({ reason: 'Cleanup CSV order' })
+      .expect(200);
+
+    // 8. Admin audit log records Phase 4 sensitive actions
+    const auditRes = await request(app.getHttpServer())
+      .get('/api/v1/admin/audit-logs?action=TICKET_TRANSFERRED')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    expect(auditRes.body.data.items.length).toBeGreaterThanOrEqual(1);
+    expect(auditRes.body.data.items[0].action).toBe('TICKET_TRANSFERRED');
   });
 });

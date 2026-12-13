@@ -50,6 +50,11 @@ services:
       ALLOW_MOCK_PAYMENTS: ${ALLOW_MOCK_PAYMENTS:-false}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       STRICT_PRODUCTION_SECRETS: ${STRICT_PRODUCTION_SECRETS:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-Universal E-Ticket <noreply@eticket.com.kh>}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     depends_on:

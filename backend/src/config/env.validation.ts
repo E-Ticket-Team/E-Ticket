@@ -127,6 +127,27 @@ class EnvironmentVariables {
   @IsBooleanString()
   @IsOptional()
   STRICT_PRODUCTION_SECRETS?: string = 'false';
+
+  @IsString()
+  @IsOptional()
+  SMTP_HOST?: string;
+
+  @IsNumber()
+  @Min(1)
+  @IsOptional()
+  SMTP_PORT?: number = 587;
+
+  @IsString()
+  @IsOptional()
+  SMTP_USER?: string;
+
+  @IsString()
+  @IsOptional()
+  SMTP_PASS?: string;
+
+  @IsString()
+  @IsOptional()
+  SMTP_FROM?: string;
 }
 
 export function validate(config: Record<string, unknown>) {

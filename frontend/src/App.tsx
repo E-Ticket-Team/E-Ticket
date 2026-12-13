@@ -76,6 +76,16 @@ const OrganizerTeamPage = lazy(() =>
     default: m.OrganizerTeamPage,
   })),
 );
+const EventAnalyticsPage = lazy(() =>
+  import('./pages/organizer/EventAnalyticsPage').then((m) => ({
+    default: m.EventAnalyticsPage,
+  })),
+);
+const OrganizerPromosPage = lazy(() =>
+  import('./pages/organizer/OrganizerPromosPage').then((m) => ({
+    default: m.OrganizerPromosPage,
+  })),
+);
 const AdminDashboardPage = lazy(() =>
   import('./pages/admin/AdminDashboardPage').then((m) => ({
     default: m.AdminDashboardPage,
@@ -217,6 +227,22 @@ export function App() {
                 }
               />
               <Route
+                path="/organizer/events/:id/analytics"
+                element={
+                  <ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}>
+                    <EventAnalyticsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/organizer/promos"
+                element={
+                  <ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}>
+                    <OrganizerPromosPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/organizer/attendees"
                 element={
                   <ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}>
@@ -271,6 +297,14 @@ export function App() {
                 element={
                   <ProtectedRoute allowedRoles={['ADMIN']}>
                     <AdminDashboardPage initialTab="tickets" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/audit"
+                element={
+                  <ProtectedRoute allowedRoles={['ADMIN']}>
+                    <AdminDashboardPage initialTab="audit" />
                   </ProtectedRoute>
                 }
               />
