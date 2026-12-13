@@ -249,21 +249,4 @@ export class AuthController {
   ): Promise<UserProfileDto> {
     return this.authService.getProfile(userId);
   }
-
-  @Get('profile')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({
-    summary: 'Alias endpoint to get current authenticated user profile',
-  })
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'Authenticated user profile',
-    type: UserProfileDto,
-  })
-  getProfile(
-    @CurrentUser('id') userId: string,
-  ): Promise<UserProfileDto> {
-    return this.authService.getProfile(userId);
-  }
 }

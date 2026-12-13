@@ -15,7 +15,6 @@ export function runHeroEntrance(container: HTMLElement | null) {
   const search = container.querySelector('.hero-search');
   const actions = container.querySelector('.hero-actions');
   const showcase = container.querySelector('.hero-showcase');
-  const accent = container.querySelector('.hero-accent-orb');
 
   if (eyebrow) {
     tl.from(eyebrow, { opacity: 0, y: 16, duration: 0.42, clearProps: 'transform,opacity' });
@@ -60,15 +59,6 @@ export function runHeroEntrance(container: HTMLElement | null) {
       },
       '-=0.45',
     );
-  }
-  if (accent) {
-    gsap.to(accent, {
-      y: -8,
-      duration: 3.4,
-      repeat: -1,
-      yoyo: true,
-      ease: 'sine.inOut',
-    });
   }
 }
 

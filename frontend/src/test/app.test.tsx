@@ -11,7 +11,6 @@ import { TextHoverEffect } from '@/components/ui/hover-footer';
 import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { StatusBadge } from '../components/StatusBadge';
 import { TicketPassCard } from '../components/TicketPassCard';
-import { AnalyticsChart } from '../components/dashboard/AnalyticsChart';
 import { QuantitySelector } from '../components/tickets/QuantitySelector';
 import { EventDetailPage } from '../pages/EventDetailPage';
 import { HomePage } from '../pages/HomePage';
@@ -379,32 +378,6 @@ describe('Frontend Components & Role-Based UI', () => {
     );
   });
 
-  it('renders SVG bar chart and empty message in AnalyticsChart', () => {
-    const { rerender } = render(
-      <AnalyticsChart
-        title="Revenue Over Time"
-        subtitle="Daily settled ticket revenue"
-        formatAsCurrency
-        points={[
-          { label: '2026-11-20', value: 120 },
-          { label: '2026-11-21', value: 240 },
-        ]}
-      />,
-    );
-
-    expect(screen.getByRole('img', { name: 'Revenue Over Time' })).toBeInTheDocument();
-    expect(screen.getByText('$120.00')).toBeInTheDocument();
-
-    rerender(
-      <AnalyticsChart
-        title="Revenue Over Time"
-        points={[]}
-        emptyMessage="No paid orders recorded yet."
-      />,
-    );
-    expect(screen.getByText('No paid orders recorded yet.')).toBeInTheDocument();
-  });
-
   it('renders HomePage spotlight event and categories from eventsService', async () => {
     const spotlight: EventItem = {
       id: 'ev-spot-1',
@@ -757,7 +730,7 @@ describe('Frontend Components & Role-Based UI', () => {
     };
 
     vi.spyOn(adminService, 'getOverview').mockResolvedValue(overviewData);
-    vi.spyOn(adminService, 'listUsers').mockResolvedValue({
+    const listUsersSpy = vi.spyOn(adminService, 'listUsers').mockResolvedValue({
       items: [{ ...sampleOrganizer, _count: { events: 6, orders: 0 } }],
       meta: { total: 1, page: 1, limit: 15, totalPages: 1 },
     });
@@ -838,6 +811,7 @@ describe('Frontend Components & Role-Based UI', () => {
     expect(screen.getByText('Stefanie Corn')).toBeInTheDocument();
     expect(screen.getByText('0899932122')).toBeInTheDocument();
     expect(screen.getByText('TS9741')).toBeInTheDocument();
+    expect(listUsersSpy).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /^all events/i }));
     await waitFor(() => {

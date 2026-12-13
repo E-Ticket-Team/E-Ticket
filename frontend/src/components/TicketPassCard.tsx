@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   Calendar,
   Check,
-  CheckCircle2,
   Copy,
   Download,
   Maximize2,
@@ -27,13 +26,11 @@ import { StatusBadge } from './StatusBadge';
 
 interface TicketPassCardProps {
   ticket: TicketDetail;
-  showValidateButton?: boolean;
   showActions?: boolean;
 }
 
 export function TicketPassCard({
   ticket,
-  showValidateButton = false,
   showActions = true,
 }: TicketPassCardProps) {
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -176,15 +173,6 @@ export function TicketPassCard({
                 <Printer size={14} />
                 <span>Print</span>
               </button>
-              {showValidateButton && ticket.status === 'VALID' && (
-                <Link
-                  to={`/scanner?code=${encodeURIComponent(qrValue)}`}
-                  className="btn btn-forest btn-sm"
-                >
-                  <CheckCircle2 size={15} />
-                  <span>Check In</span>
-                </Link>
-              )}
             </div>
           )}
         </div>
