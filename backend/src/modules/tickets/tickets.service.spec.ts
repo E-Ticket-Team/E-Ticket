@@ -136,6 +136,29 @@ describe('TicketsService', () => {
     expect(result.ticket.qrPayload).toBe(signedToken);
   });
 
+  it('throws ConflictException with "This Ticket Already Used" when scanning an already used ticket', async () => {
+    const usedAt = new Date('2026-12-13T02:00:00.000Z');
+    mockTx.ticket.findUnique.mockResolvedValue({
+      id: ticketId,
+      ticketCode,
+      qrTokenHash: tokenHash,
+      status: TicketStatus.USED,
+      usedAt,
+      ticketType: {
+        eventId,
+        event: { id: eventId, organizerId, status: EventStatus.PUBLISHED },
+      },
+      order: { status: OrderStatus.PAID, user: { id: 'cust-1' } },
+    });
+
+    await expect(
+      service.validateTicket(
+        { ticketCode },
+        { id: organizerId, role: Role.ORGANIZER },
+      ),
+    ).rejects.toThrow(/This Ticket Already Used/);
+  });
+
   it('throws ConflictException when atomic updateMany matches 0 rows (simultaneous double scan)', async () => {
     mockTx.ticket.findUnique.mockResolvedValue({
       id: ticketId,
