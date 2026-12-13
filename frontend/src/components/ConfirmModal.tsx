@@ -7,6 +7,7 @@ interface ConfirmModalProps {
   title: string;
   message: string;
   confirmLabel?: string;
+  confirmTone?: 'danger' | 'primary';
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -17,6 +18,7 @@ export function ConfirmModal({
   title,
   message,
   confirmLabel = 'Confirm',
+  confirmTone = 'danger',
   busy = false,
   onConfirm,
   onCancel,
@@ -24,16 +26,25 @@ export function ConfirmModal({
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      document.body.style.overflow = '';
+      return;
+    }
+    document.body.style.overflow = 'hidden';
     animatePanelEnter(panelRef.current);
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape' && !busy) onCancel();
     }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, busy, onCancel]);
 
   if (!open) return null;
+
+  const isDanger = confirmTone === 'danger';
 
   return (
     <div
@@ -48,32 +59,26 @@ export function ConfirmModal({
         className="modal-panel"
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+        <div className="flex items-center gap-3 mb-3">
           <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 10,
-              backgroundColor: 'var(--color-danger-bg)',
-              color: 'var(--color-danger)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '1px solid var(--color-danger-border)',
-            }}
+            className={`w-10 h-10 rounded-md inline-flex items-center justify-center shrink-0 border ${
+              isDanger
+                ? 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA]'
+                : 'bg-brand-light text-brand border-brand-soft'
+            }`}
           >
             <AlertTriangle size={20} />
           </div>
-          <h3 id="modal-title" style={{ fontSize: '1.15rem', fontWeight: 700 }}>
+          <h3 id="modal-title" className="text-lg font-bold text-forest-dark">
             {title}
           </h3>
         </div>
 
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.93rem', marginBottom: 22 }}>
+        <p className="text-ink-secondary text-sm leading-relaxed mb-5">
           {message}
         </p>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <div className="flex justify-end gap-2.5">
           <button
             type="button"
             className="btn btn-secondary"
@@ -84,7 +89,7 @@ export function ConfirmModal({
           </button>
           <button
             type="button"
-            className="btn btn-danger-solid"
+            className={`btn ${isDanger ? 'btn-danger' : 'btn-primary'}`}
             onClick={onConfirm}
             disabled={busy}
           >

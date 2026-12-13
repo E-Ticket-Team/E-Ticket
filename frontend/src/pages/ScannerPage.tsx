@@ -47,25 +47,8 @@ export function ScannerPage() {
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
 
-  const [ticketCode, setTicketCode] = useState(initialCode);
-  const [submitting, setSubmitting] = useState(false);
-  const [resultState, setResultState] = useState<{
-    kind: 'success' | 'conflict' | 'error';
-    title: string;
-    message: string;
-    ticket?: TicketDetail;
-  } | null>(null);
-  const [history, setHistory] = useState<ScanHistoryEntry[]>([]);
-
-  useEffect(() => {
-    if (initialCode) setTicketCode(initialCode);
-  }, [initialCode]);
-
-  useEffect(() => {
-    if (initialEventId) setSelectedEventId(initialEventId);
-  }, [initialEventId]);
-
-  useEffect(() => {
+  const loadScannerEvents = () => {
+    setEventsError(null);
     ticketsService
       .getScannerEvents()
       .then((evs) => {
@@ -86,6 +69,29 @@ export function ScannerPage() {
       .finally(() => {
         setEventsLoaded(true);
       });
+  };
+
+  useEffect(() => {
+    loadScannerEvents();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEventId]);
+
+  const [ticketCode, setTicketCode] = useState(initialCode);
+  const [submitting, setSubmitting] = useState(false);
+  const [resultState, setResultState] = useState<{
+    kind: 'success' | 'conflict' | 'error';
+    title: string;
+    message: string;
+    ticket?: TicketDetail;
+  } | null>(null);
+  const [history, setHistory] = useState<ScanHistoryEntry[]>([]);
+
+  useEffect(() => {
+    if (initialCode) setTicketCode(initialCode);
+  }, [initialCode]);
+
+  useEffect(() => {
+    if (initialEventId) setSelectedEventId(initialEventId);
   }, [initialEventId]);
 
   async function runValidation(rawCode: string) {
@@ -175,7 +181,21 @@ export function ScannerPage() {
         )}
       </div>
 
-      {eventsError && <AlertBanner variant="warning" message={eventsError} />}
+      {eventsError && (
+        <AlertBanner
+          variant="warning"
+          message={eventsError}
+          action={
+            <button
+              type="button"
+              onClick={loadScannerEvents}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {eventsLoaded && authorizedEvents.length === 0 && !eventsError ? (
         <EmptyState
@@ -298,9 +318,11 @@ export function ScannerPage() {
                     <span>{submitting ? 'Verifying...' : 'Validate & Check In'}</span>
                   </button>
 
-                  {ticketCode.trim() && (
+                  {(resultState?.ticket?.ticketCode || ticketCode.trim()) && (
                     <Link
-                      to={`/tickets/${encodeURIComponent(ticketCode.trim())}`}
+                      to={`/tickets/${encodeURIComponent(
+                        resultState?.ticket?.ticketCode || ticketCode.trim(),
+                      )}`}
                       className="btn btn-secondary btn-lg"
                     >
                       Inspect

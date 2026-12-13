@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -54,6 +54,22 @@ export function DashboardShellLayout({
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileOpen) {
+      document.body.style.overflow = '';
+      return;
+    }
+    document.body.style.overflow = 'hidden';
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMobileOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileOpen]);
+
   async function handleLogout() {
     await logout();
     showToast('You have been signed out.', { variant: 'info' });
@@ -77,13 +93,14 @@ export function DashboardShellLayout({
             to={item.to}
             end={item.end}
             onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition-colors ${
-                isActive
+            className={({ isActive }) => {
+              const highlighted = item.active ?? isActive;
+              return `w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold transition-colors ${
+                highlighted
                   ? 'bg-[#E7F5EE] text-[#087F5B] border border-[#D5EDE1]'
                   : 'text-[#53665E] hover:bg-[#F6F8F5] hover:text-[#052E25] border border-transparent'
-              }`
-            }
+              }`;
+            }}
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <span className="shrink-0">{item.icon}</span>
@@ -179,13 +196,15 @@ export function DashboardShellLayout({
             <Compass size={16} />
             <span>Public Events</span>
           </Link>
-          <Link
-            to="/my-account"
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-[#53665E] hover:bg-[#F6F8F5] hover:text-[#052E25] transition-colors"
-          >
-            <Settings size={16} />
-            <span>Account Settings</span>
-          </Link>
+          {user?.role !== 'SCANNER' && (
+            <Link
+              to="/my-account"
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-[#53665E] hover:bg-[#F6F8F5] hover:text-[#052E25] transition-colors"
+            >
+              <Settings size={16} />
+              <span>Account Settings</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={handleLogout}
@@ -255,20 +274,22 @@ export function DashboardShellLayout({
           <div className="flex items-center gap-3 shrink-0">
             {headerActions}
 
-            <button
-              type="button"
-              onClick={onNotificationClick}
-              title={notificationTitle || 'Platform Notifications'}
-              aria-label={notificationTitle || 'Platform Notifications'}
-              className="relative inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#E3EBE5] bg-[#FAFCFA] hover:bg-[#E7F5EE] text-[#102A21] transition"
-            >
-              <Bell size={16} />
-              {notificationCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#087F5B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {notificationCount > 99 ? '99+' : notificationCount}
-                </span>
-              )}
-            </button>
+            {onNotificationClick && (
+              <button
+                type="button"
+                onClick={onNotificationClick}
+                title={notificationTitle || 'Platform Notifications'}
+                aria-label={notificationTitle || 'Platform Notifications'}
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-full border border-[#E3EBE5] bg-[#FAFCFA] hover:bg-[#E7F5EE] text-[#102A21] transition"
+              >
+                <Bell size={16} />
+                {notificationCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#087F5B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {notificationCount > 99 ? '99+' : notificationCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <div className="hidden sm:flex items-center gap-2.5 pl-2 border-l border-[#E3EBE5]">
               {user?.avatarUrl ? (

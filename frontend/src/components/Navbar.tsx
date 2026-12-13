@@ -47,7 +47,8 @@ export function Navbar() {
 
   const canOrganize = user?.role === 'ORGANIZER' || user?.role === 'ADMIN';
   const isAdmin = user?.role === 'ADMIN';
-  const canBuy = isAuthenticated && user?.role !== 'SCANNER';
+  const isScanner = user?.role === 'SCANNER';
+  const canBuy = isAuthenticated && !isScanner;
 
   async function handleLogout() {
     await logout();
@@ -95,6 +96,16 @@ export function Navbar() {
             Account
           </NavLink>
         </>
+      )}
+
+      {isScanner && (
+        <NavLink
+          to="/scanner"
+          onClick={closeDrawer}
+          className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+        >
+          Gate Scanner
+        </NavLink>
       )}
 
       {canOrganize && (

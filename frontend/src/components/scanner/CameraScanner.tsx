@@ -21,6 +21,7 @@ interface CameraScannerProps {
 
 export function CameraScanner({ onDetected, disabled = false }: CameraScannerProps) {
   const [active, setActive] = useState(false);
+  const [continuous, setContinuous] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [decoderMode, setDecoderMode] = useState<'native' | 'jsqr' | null>(null);
 
@@ -28,7 +29,17 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const continuousRef = useRef(continuous);
+  const onDetectedRef = useRef(onDetected);
   const lastDetectedRef = useRef<{ code: string; at: number } | null>(null);
+
+  useEffect(() => {
+    continuousRef.current = continuous;
+  }, [continuous]);
+
+  useEffect(() => {
+    onDetectedRef.current = onDetected;
+  }, [onDetected]);
 
   useEffect(() => {
     return () => {
@@ -107,7 +118,7 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const qr = jsQR(imgData.data, imgData.width, imgData.height, {
-                  inversionAttempts: 'dontInvert',
+                  inversionAttempts: 'attemptBoth',
                 });
                 detectedValue = qr?.data?.trim();
               }
@@ -116,12 +127,14 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
             if (detectedValue) {
               const now = Date.now();
               const prev = lastDetectedRef.current;
-              // Cooldown prevents spamming the exact same frame back-to-back
-              if (!prev || prev.code !== detectedValue || now - prev.at > 2000) {
+              if (!prev || prev.code !== detectedValue || now - prev.at > 1500) {
                 lastDetectedRef.current = { code: detectedValue, at: now };
-                stopCamera();
-                onDetected(detectedValue);
-                return;
+                if (!continuousRef.current) {
+                  stopCamera();
+                  onDetectedRef.current(detectedValue);
+                  return;
+                }
+                onDetectedRef.current(detectedValue);
               }
             }
           } catch {
@@ -143,7 +156,7 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div className="flex items-center gap-3 flex-wrap">
         {active ? (
           <button
             type="button"
@@ -165,17 +178,26 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
           </button>
         )}
 
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink-secondary cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={continuous}
+            onChange={(e) => setContinuous(e.target.checked)}
+          />
+          <span>Continuous multi-pass mode</span>
+        </label>
+
         {active && decoderMode && (
           <span className="badge badge-info">
-            Camera Active ({decoderMode === 'native' ? 'Native Detector' : 'jsQR Fallback'})
+            Camera Active ({decoderMode === 'native' ? 'Native Detector' : 'jsQR'})
           </span>
         )}
       </div>
 
       {error && (
-        <div className="alert alert-warning" style={{ marginTop: 14, marginBottom: 0 }}>
-          <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div style={{ fontSize: '0.88rem' }}>{error}</div>
+        <div className="alert alert-warning mt-3.5 mb-0">
+          <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+          <div className="text-[0.88rem]">{error}</div>
         </div>
       )}
 
@@ -185,7 +207,7 @@ export function CameraScanner({ onDetected, disabled = false }: CameraScannerPro
             ref={videoRef}
             muted
             playsInline
-            style={{ width: '100%', display: 'block', maxHeight: 300, objectFit: 'cover' }}
+            className="w-full block max-h-[300px] object-cover"
           />
           <div className="camera-reticle" aria-hidden="true" />
         </div>

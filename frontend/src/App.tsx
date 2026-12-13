@@ -114,11 +114,11 @@ export function App() {
                 <Route path="/organization" element={<OrganizationLandingPage />} />
                 <Route path="/checkout/:orderId" element={<CheckoutPage />} />
 
-                {/* Authenticated Customer Flows */}
+                {/* Authenticated Customer / Organizer / Admin Flows */}
                 <Route
                   path="/my-account"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute allowedRoles={['CUSTOMER', 'ORGANIZER', 'ADMIN']}>
                       <MyAccountPage />
                     </ProtectedRoute>
                   }
@@ -126,7 +126,7 @@ export function App() {
                 <Route
                   path="/my-tickets"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute allowedRoles={['CUSTOMER', 'ORGANIZER', 'ADMIN']}>
                       <MyTicketsPage />
                     </ProtectedRoute>
                   }

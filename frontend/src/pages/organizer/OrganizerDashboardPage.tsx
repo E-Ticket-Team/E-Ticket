@@ -319,7 +319,17 @@ export function OrganizerDashboardPage({
         </Link>
       }
     >
-      {error && <AlertBanner variant="error" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          message={error}
+          action={
+            <button type="button" onClick={loadData} className="btn btn-secondary btn-sm">
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {loading ? (
         <div className="flex flex-col gap-5">

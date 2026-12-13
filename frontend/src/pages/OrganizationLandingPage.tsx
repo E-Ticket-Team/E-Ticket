@@ -497,7 +497,7 @@ export function OrganizationLandingPage() {
                 <h3 className="card-title">Dedicated Venue Gate Scanners</h3>
               </div>
               <p className="text-sm text-[#53665E] leading-relaxed">
-                Assign `SCANNER` accounts per event directly in Event Settings. Door staff validate tickets with mobile cameras or manual code lookup—zero duplicate entry possible.
+                Assign Gate Scanner accounts per event directly in Event Settings. Door staff validate tickets with mobile cameras or manual code lookup—zero duplicate entry possible.
               </p>
             </div>
           </div>

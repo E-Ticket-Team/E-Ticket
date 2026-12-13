@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarDays, Plus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { useGSAP } from '../animations/gsap';
@@ -46,10 +46,8 @@ export function EventsPage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    async function fetchEvents() {
+  const fetchEvents = useCallback(
+    async (isMounted?: () => boolean) => {
       try {
         setLoading(true);
         const res = await eventsService.list({
@@ -62,25 +60,29 @@ export function EventsPage() {
           sortBy: 'startDate',
           sortOrder,
         });
-        if (active) {
+        if (!isMounted || isMounted()) {
           setEvents(res.items);
           setMeta(res.meta);
           setError(null);
         }
       } catch (err) {
-        if (active) {
+        if (!isMounted || isMounted()) {
           setError(err instanceof ApiError ? err.message : 'Failed to load events');
         }
       } finally {
-        if (active) setLoading(false);
+        if (!isMounted || isMounted()) setLoading(false);
       }
-    }
+    },
+    [page, search, category, status, startAfter, sortOrder],
+  );
 
-    fetchEvents();
+  useEffect(() => {
+    let active = true;
+    fetchEvents(() => active);
     return () => {
       active = false;
     };
-  }, [page, search, category, status, startAfter, sortOrder]);
+  }, [fetchEvents]);
 
   useGSAP(
     () => {
@@ -221,11 +223,26 @@ export function EventsPage() {
         </form>
       )}
 
-      {error && <AlertBanner variant="error" title="Could not load events" message={error} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          title="Could not load events"
+          message={error}
+          action={
+            <button
+              type="button"
+              onClick={() => fetchEvents()}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
+        />
+      )}
 
       {loading ? (
         <EventCardSkeletonGrid count={6} />
-      ) : events.length === 0 ? (
+      ) : error ? null : events.length === 0 ? (
         <EmptyState
           icon={<CalendarDays size={24} />}
           title="No matching events"

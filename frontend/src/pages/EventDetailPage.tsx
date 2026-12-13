@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -52,41 +52,40 @@ export function EventDetailPage() {
   const [guestEmail, setGuestEmail] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
 
+  const loadEvent = useCallback(async (isMounted?: () => boolean) => {
+    if (!id) return;
+    try {
+      setLoading(true);
+      const [evData, tiersData, relatedPage] = await Promise.all([
+        eventsService.getById(id),
+        ticketsService.getTypesByEvent(id),
+        eventsService.list({ page: 1, limit: 4, status: 'PUBLISHED' }),
+      ]);
+      if (!isMounted || isMounted()) {
+        setEvent(evData);
+        setTicketTypes(tiersData);
+        setRelatedEvents(
+          relatedPage.items.filter((item) => item.id !== evData.id).slice(0, 3),
+        );
+        setQuantities({});
+        setError(null);
+      }
+    } catch (err) {
+      if (!isMounted || isMounted()) {
+        setError(err instanceof ApiError ? err.message : 'Unable to load event details.');
+      }
+    } finally {
+      if (!isMounted || isMounted()) setLoading(false);
+    }
+  }, [id]);
+
   useEffect(() => {
     let active = true;
-
-    async function load() {
-      if (!id) return;
-      try {
-        setLoading(true);
-        const [evData, tiersData, relatedPage] = await Promise.all([
-          eventsService.getById(id),
-          ticketsService.getTypesByEvent(id),
-          eventsService.list({ page: 1, limit: 4, status: 'PUBLISHED' }),
-        ]);
-        if (active) {
-          setEvent(evData);
-          setTicketTypes(tiersData);
-          setRelatedEvents(
-            relatedPage.items.filter((item) => item.id !== evData.id).slice(0, 3),
-          );
-          setQuantities({});
-          setError(null);
-        }
-      } catch (err) {
-        if (active) {
-          setError(err instanceof ApiError ? err.message : 'Unable to load event details.');
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    load();
+    loadEvent(() => active);
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [loadEvent]);
 
   const selectedItems = useMemo(() => {
     return ticketTypes
@@ -190,6 +189,15 @@ export function EventDetailPage() {
           variant="error"
           title="Event Unavailable"
           message={error || 'Event could not be found.'}
+          action={
+            <button
+              type="button"
+              onClick={() => loadEvent()}
+              className="btn btn-secondary btn-sm"
+            >
+              Retry
+            </button>
+          }
         />
       </div>
     );
@@ -314,7 +322,14 @@ export function EventDetailPage() {
           </div>
         </div>
 
-        <aside className="card card-padded" style={{ position: 'sticky', top: 94 }}>
+        <aside className="card card-padded sticky top-[94px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleCheckout();
+            }}
+            noValidate
+          >
           <div
             style={{
               display: 'flex',
@@ -555,11 +570,9 @@ export function EventDetailPage() {
               )}
 
               <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                style={{ marginTop: 6 }}
+                type="submit"
+                className="btn btn-primary btn-lg mt-1.5"
                 disabled={!isEventOpenForSale || totalSelectedCount === 0 || creatingOrder}
-                onClick={handleCheckout}
               >
                 <ShoppingBag size={17} />
                 <span>
@@ -572,6 +585,7 @@ export function EventDetailPage() {
               </button>
             </div>
           )}
+          </form>
         </aside>
       </div>
 

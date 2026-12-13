@@ -32,13 +32,15 @@ export function OrganizerAttendeesPage({
     setStatusFilter(checkInsOnly ? 'USED' : 'ALL');
   }, [checkInsOnly]);
 
-  useEffect(() => {
+  const loadOwnedEvents = useCallback(() => {
+    setError(null);
+    setLoading(true);
     eventsService
       .list({ mine: true, page: 1, limit: 100 })
       .then((res) => {
         setEvents(res.items);
         if (res.items.length > 0) {
-          setSelectedEventId(res.items[0].id);
+          setSelectedEventId((prev) => prev || res.items[0].id);
         } else {
           setLoading(false);
         }
@@ -48,6 +50,10 @@ export function OrganizerAttendeesPage({
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    loadOwnedEvents();
+  }, [loadOwnedEvents]);
 
   const loadAttendees = useCallback(async () => {
     if (!selectedEventId) return;
@@ -86,7 +92,21 @@ export function OrganizerAttendeesPage({
           : 'Inspect issued tickets, search attendees, and track check-in status per event.'}
       </p>
 
-        {error && <AlertBanner variant="error" message={error} />}
+        {error && (
+          <AlertBanner
+            variant="error"
+            message={error}
+            action={
+              <button
+                type="button"
+                onClick={selectedEventId ? loadAttendees : loadOwnedEvents}
+                className="btn btn-secondary btn-sm"
+              >
+                Retry
+              </button>
+            }
+          />
+        )}
 
         <div className="filter-bar">
           <div style={{ minWidth: 220, flex: 1 }}>
@@ -157,7 +177,7 @@ export function OrganizerAttendeesPage({
 
         {loading ? (
           <Skeleton height={220} />
-        ) : events.length === 0 ? (
+        ) : error ? null : events.length === 0 ? (
           <EmptyState
             icon={<Users size={24} />}
             title="No events yet"

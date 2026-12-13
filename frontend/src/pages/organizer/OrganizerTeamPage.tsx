@@ -17,6 +17,7 @@ import { organizerService } from '@/services/organizer.service';
 import type { EventItem, OrganizerTeamMember } from '@/types/api';
 import { formatPersonName } from '@/utils/format';
 import { AlertBanner } from '@/components/AlertBanner';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Skeleton } from '@/components/common/Skeleton';
@@ -38,6 +39,13 @@ export function OrganizerTeamPage() {
   const [assignAllEvents, setAssignAllEvents] = useState(true);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingRevoke, setPendingRevoke] = useState<{
+    userId: string;
+    userEmail: string;
+    eventId?: string;
+    eventTitle?: string;
+  } | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -99,16 +107,27 @@ export function OrganizerTeamPage() {
     }
   }
 
-  async function handleRevoke(userId: string, eventId?: string) {
+  async function handleConfirmRevoke() {
+    if (!pendingRevoke) return;
     try {
-      await organizerService.removeTeamMember(userId, eventId);
+      setRevoking(true);
+      await organizerService.removeTeamMember(
+        pendingRevoke.userId,
+        pendingRevoke.eventId,
+      );
       showToast(
-        eventId ? 'Removed event gate access.' : 'Removed staff member from organization events.',
+        pendingRevoke.eventId
+          ? 'Removed event gate access.'
+          : 'Removed staff member from organization events.',
         { variant: 'info' },
       );
+      setPendingRevoke(null);
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to revoke staff access.');
+      setPendingRevoke(null);
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -131,7 +150,17 @@ export function OrganizerTeamPage() {
       }
     >
       <div className="flex flex-col gap-5">
-        {error && <AlertBanner variant="error" message={error} />}
+        {error && (
+          <AlertBanner
+            variant="error"
+            message={error}
+            action={
+              <button type="button" onClick={loadData} className="btn btn-secondary btn-sm">
+                Retry
+              </button>
+            }
+          />
+        )}
 
         {/* What Each Organization Role Can Do */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -172,7 +201,7 @@ export function OrganizerTeamPage() {
 
         {loading ? (
           <Skeleton height={240} />
-        ) : events.length === 0 ? (
+        ) : error && events.length === 0 ? null : events.length === 0 ? (
           <EmptyState
             icon={<CalendarPlus size={26} />}
             title="Create an Event Before Adding Gate Staff"
@@ -372,7 +401,14 @@ export function OrganizerTeamPage() {
                                   <button
                                     type="button"
                                     aria-label={`Remove ${member.user.email} from ${ev.title}`}
-                                    onClick={() => handleRevoke(member.user.id, ev.id)}
+                                    onClick={() =>
+                                      setPendingRevoke({
+                                        userId: member.user.id,
+                                        userEmail: member.user.email,
+                                        eventId: ev.id,
+                                        eventTitle: ev.title,
+                                      })
+                                    }
                                     className="hover:text-[#DC2626]"
                                   >
                                     <X size={11} />
@@ -384,7 +420,12 @@ export function OrganizerTeamPage() {
                           <td className="py-3.5 px-4">
                             <button
                               type="button"
-                              onClick={() => handleRevoke(member.user.id)}
+                              onClick={() =>
+                                setPendingRevoke({
+                                  userId: member.user.id,
+                                  userEmail: member.user.email,
+                                })
+                              }
                               className="btn btn-danger btn-sm"
                               title="Revoke access from all events"
                             >
@@ -402,6 +443,26 @@ export function OrganizerTeamPage() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingRevoke)}
+        title={
+          pendingRevoke?.eventTitle
+            ? 'Remove Event Gate Assignment?'
+            : 'Revoke Staff Gate Access?'
+        }
+        message={
+          pendingRevoke
+            ? pendingRevoke.eventTitle
+              ? `Remove ${pendingRevoke.userEmail} from scanning tickets for "${pendingRevoke.eventTitle}"?`
+              : `Revoke all gate check-in permissions for ${pendingRevoke.userEmail} across your organization events?`
+            : ''
+        }
+        confirmLabel={pendingRevoke?.eventTitle ? 'Remove Access' : 'Revoke All Access'}
+        busy={revoking}
+        onConfirm={handleConfirmRevoke}
+        onCancel={() => !revoking && setPendingRevoke(null)}
+      />
     </OrganizerWorkspaceLayout>
   );
 }
