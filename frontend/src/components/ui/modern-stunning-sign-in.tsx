@@ -305,7 +305,7 @@ const SignIn1 = ({
             loading={googleLoading}
           />
 
-          {!googleConfigured && (
+          {import.meta.env.DEV && !googleConfigured && (
             <p className="text-[11px] text-[#064E3B] bg-[#E7F5EE] border border-[#D5EDE1] rounded-xl px-3 py-1.5 text-center mt-2">
               Set <code className="font-mono font-semibold">GOOGLE_CLIENT_ID</code> in{' '}
               <code className="font-mono font-semibold">.env</code> to enable Google Gmail sign-in.

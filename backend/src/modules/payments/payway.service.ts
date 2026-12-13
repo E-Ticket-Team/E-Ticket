@@ -26,6 +26,7 @@ import {
   DEFAULT_PAYWAY_SANDBOX_CHECK_URL,
   DEFAULT_PAYWAY_SANDBOX_PURCHASE_URL,
   PayWayConfig,
+  PayWayEnvironment,
 } from '../../config/configuration';
 import { AuthenticatedActor } from '../events/events.service';
 import { OrdersService } from '../orders/orders.service';
@@ -112,8 +113,12 @@ export class PayWayService {
       'eticket-qr-signing-secret-change-in-production-2026';
   }
 
-  private getValidatedConfig(): PayWayConfig & { frontendUrl: string } {
+  private getValidatedConfig(): PayWayConfig & {
+    environment: PayWayEnvironment;
+    frontendUrl: string;
+  } {
     const payway = this.configService.get<PayWayConfig>('payway') ?? {
+      environment: 'sandbox' as PayWayEnvironment,
       merchantId: '',
       apiKey: '',
       purchaseUrl: DEFAULT_PAYWAY_SANDBOX_PURCHASE_URL,
@@ -123,6 +128,8 @@ export class PayWayService {
       enablePaymentGate: false,
     };
 
+    const environment: PayWayEnvironment =
+      payway.environment === 'production' ? 'production' : 'sandbox';
     const merchantId = (payway.merchantId || '').trim();
     const apiKey = (payway.apiKey || '').trim();
 
@@ -133,7 +140,7 @@ export class PayWayService {
       PLACEHOLDER_CREDENTIALS.has(apiKey.toLowerCase())
     ) {
       throw new ServiceUnavailableException(
-        'ABA PayWay Sandbox credentials are not configured. Set valid PAYWAY_MERCHANT_ID and PAYWAY_API_KEY in server environment variables and confirm merchant activation with ABA PayWay support.',
+        `ABA PayWay ${environment === 'production' ? 'Production' : 'Sandbox'} credentials are not configured. Set valid PAYWAY_MERCHANT_ID and PAYWAY_API_KEY in server environment variables and confirm merchant activation with ABA PayWay support.`,
       );
     }
 
@@ -141,8 +148,12 @@ export class PayWayService {
     const checkUrl =
       payway.checkTransactionUrl || DEFAULT_PAYWAY_SANDBOX_CHECK_URL;
 
-    this.assertSandboxUrl(purchaseUrl, 'PAYWAY_PURCHASE_URL');
-    this.assertSandboxUrl(checkUrl, 'PAYWAY_CHECK_TRANSACTION_URL');
+    this.assertGatewayUrl(purchaseUrl, 'PAYWAY_PURCHASE_URL', environment);
+    this.assertGatewayUrl(
+      checkUrl,
+      'PAYWAY_CHECK_TRANSACTION_URL',
+      environment,
+    );
 
     const frontendUrl = (
       this.configService.get<string>('frontendUrl') || 'http://localhost:3000'
@@ -152,6 +163,7 @@ export class PayWayService {
 
     return {
       ...payway,
+      environment,
       merchantId,
       apiKey,
       purchaseUrl,
@@ -160,17 +172,29 @@ export class PayWayService {
     };
   }
 
-  private assertSandboxUrl(rawUrl: string, label: string) {
+  private assertGatewayUrl(
+    rawUrl: string,
+    label: string,
+    environment: PayWayEnvironment,
+  ) {
     let parsed: URL;
     try {
       parsed = new URL(rawUrl);
     } catch {
       throw new ServiceUnavailableException(`Invalid URL configured for ${label}`);
     }
-    if (
-      parsed.protocol !== 'https:' ||
-      !parsed.hostname.includes('checkout-sandbox.payway.com.kh')
-    ) {
+    if (parsed.protocol !== 'https:') {
+      throw new ServiceUnavailableException(`${label} must use HTTPS.`);
+    }
+    if (environment === 'production') {
+      if (parsed.hostname !== 'checkout.payway.com.kh') {
+        throw new ServiceUnavailableException(
+          `${label} must target ABA PayWay Production (checkout.payway.com.kh) when PAYWAY_ENVIRONMENT=production.`,
+        );
+      }
+      return;
+    }
+    if (!parsed.hostname.includes('checkout-sandbox.payway.com.kh')) {
       throw new ServiceUnavailableException(
         `${label} must target ABA PayWay Sandbox (checkout-sandbox.payway.com.kh) in this integration.`,
       );
@@ -348,7 +372,13 @@ export class PayWayService {
     const grandTotalCents = subtotalCents + shippingCents;
     const orderTotalCents = toMinorUnits(order.totalAmount);
 
-    if (grandTotalCents <= 0 || grandTotalCents !== orderTotalCents) {
+    if (grandTotalCents <= 0) {
+      throw new BadRequestException(
+        'Orders with a $0.00 total do not require ABA PayWay payment processing.',
+      );
+    }
+
+    if (grandTotalCents !== orderTotalCents) {
       throw new ConflictException(
         'Order amount does not match authoritative catalog pricing. Please create a fresh reservation.',
       );
@@ -366,7 +396,27 @@ export class PayWayService {
       );
     }
 
-    const tranId = this.generateTranId();
+    const requestedIdemKey = dto.idempotencyKey?.trim();
+    let existingPreparedPayment = null;
+    if (requestedIdemKey) {
+      existingPreparedPayment = await this.prisma.payment.findUnique({
+        where: { idempotencyKey: requestedIdemKey },
+      });
+      if (existingPreparedPayment && existingPreparedPayment.orderId !== order.id) {
+        throw new ConflictException(
+          'Idempotency key has already been used for a different order',
+        );
+      }
+      if (
+        existingPreparedPayment &&
+        existingPreparedPayment.status === PaymentStatus.FAILED
+      ) {
+        existingPreparedPayment = null;
+      }
+    }
+
+    const tranId =
+      existingPreparedPayment?.tranId || this.generateTranId();
     const reqTime = formatUtcReqTime();
     const shipping = fromMinorUnits(shippingCents);
     // ABA PayWay sums amount + shipping; keep amount = grandTotal - shipping so total matches exactly.
@@ -442,30 +492,37 @@ export class PayWayService {
 
     const hash = this.computePurchaseHash(signableFields, config.apiKey);
 
-    const idempotencyKey =
-      dto.idempotencyKey?.trim() || `payway-${tranId}`;
+    const idempotencyKey = requestedIdemKey || `payway-${tranId}`;
 
     // Never persist merchantId, apiKey, or signed form_fields/hash in database metadata
-    const payment = await this.prisma.payment.create({
-      data: {
-        orderId: order.id,
-        provider: PaymentProvider.PAYWAY,
-        amount: fromMinorUnits(grandTotalCents),
-        currency,
-        status: PaymentStatus.PENDING,
-        idempotencyKey,
-        tranId,
-        reqTime,
-        gatewayStatusText: 'PREPARED',
-        metadata: {
-          gateway: 'ABA_PAYWAY',
-          environment: 'sandbox',
-          subtotal: netAmount,
-          shipping,
-          itemsCount: paywayItems.length,
-        },
-      },
-    });
+    const payment = existingPreparedPayment
+      ? await this.prisma.payment.update({
+          where: { id: existingPreparedPayment.id },
+          data: {
+            reqTime,
+            gatewayStatusText: 'PREPARED',
+          },
+        })
+      : await this.prisma.payment.create({
+          data: {
+            orderId: order.id,
+            provider: PaymentProvider.PAYWAY,
+            amount: fromMinorUnits(grandTotalCents),
+            currency,
+            status: PaymentStatus.PENDING,
+            idempotencyKey,
+            tranId,
+            reqTime,
+            gatewayStatusText: 'PREPARED',
+            metadata: {
+              gateway: 'ABA_PAYWAY',
+              environment: config.environment,
+              subtotal: netAmount,
+              shipping,
+              itemsCount: paywayItems.length,
+            },
+          },
+        });
 
     const formFields: Record<string, string> = {
       ...signableFields,
@@ -510,7 +567,8 @@ export class PayWayService {
 
     const isEventOrganizer =
       currentUser?.role === Role.ORGANIZER &&
-      order.items.some((item) => item.ticketType.event.organizerId === currentUser.id);
+      order.items.length > 0 &&
+      order.items.every((item) => item.ticketType.event.organizerId === currentUser.id);
     if (!isEventOrganizer) {
       this.ordersService.assertOrderAccess(order, currentUser, guestToken);
     }
@@ -770,7 +828,13 @@ export class PayWayService {
     apv: string | null,
     txData: Record<string, unknown>,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const paywayEnv: PayWayEnvironment =
+      this.configService.get<PayWayEnvironment>('payway.environment') ===
+      'production'
+        ? 'production'
+        : 'sandbox';
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: { items: true },
@@ -786,18 +850,30 @@ export class PayWayService {
       ) {
         const full = await this.loadHydratedOrderTx(tx, orderId);
         return {
-          idempotentReplay: true,
-          verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
-          message: 'Payment already confirmed and tickets issued.',
-          payment: existingPayment,
-          order: this.ordersService.formatOrder(full),
+          lateOrderStatus: null as OrderStatus | null,
+          existingMetadata: {},
+          payload: {
+            idempotentReplay: true,
+            verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
+            message: 'Payment already confirmed and tickets issued.',
+            payment: existingPayment,
+            order: this.ordersService.formatOrder(full),
+          },
         };
       }
 
+      const existingMetadata =
+        typeof existingPayment.metadata === 'object' &&
+        existingPayment.metadata !== null
+          ? (existingPayment.metadata as Record<string, unknown>)
+          : {};
+
       if (order.status !== OrderStatus.PENDING) {
-        throw new ConflictException(
-          `Order ${orderId} is ${order.status} and cannot be fulfilled automatically`,
-        );
+        return {
+          lateOrderStatus: order.status,
+          existingMetadata,
+          payload: null,
+        };
       }
 
       const now = new Date();
@@ -820,23 +896,21 @@ export class PayWayService {
             where: { id: paymentId },
           });
           return {
-            idempotentReplay: true,
-            verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
-            message: 'Payment already confirmed and tickets issued.',
-            payment: latestPay,
-            order: this.ordersService.formatOrder(current),
+            lateOrderStatus: null as OrderStatus | null,
+            existingMetadata,
+            payload: {
+              idempotentReplay: true,
+              verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
+              message: 'Payment already confirmed and tickets issued.',
+              payment: latestPay,
+              order: this.ordersService.formatOrder(current),
+            },
           };
         }
         throw new ConflictException(
           'Order could not be confirmed due to a concurrent state transition',
         );
       }
-
-      const existingMetadata =
-        typeof existingPayment.metadata === 'object' &&
-        existingPayment.metadata !== null
-          ? (existingPayment.metadata as Record<string, unknown>)
-          : {};
 
       const updatedPayment = await tx.payment.update({
         where: { id: paymentId },
@@ -850,7 +924,7 @@ export class PayWayService {
           metadata: {
             ...existingMetadata,
             gateway: 'ABA_PAYWAY',
-            environment: 'sandbox',
+            environment: paywayEnv,
             transactionDate:
               typeof txData.transaction_date === 'string'
                 ? txData.transaction_date
@@ -894,13 +968,43 @@ export class PayWayService {
 
       const fullOrder = await this.loadHydratedOrderTx(tx, orderId);
       return {
-        idempotentReplay: false,
-        verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
-        message: 'ABA PayWay payment approved and QR passes issued.',
-        payment: updatedPayment,
-        order: this.ordersService.formatOrder(fullOrder),
+        lateOrderStatus: null as OrderStatus | null,
+        existingMetadata,
+        payload: {
+          idempotentReplay: false,
+          verificationStatus: 'APPROVED' as PayWayVerificationOutcome,
+          message: 'ABA PayWay payment approved and QR passes issued.',
+          payment: updatedPayment,
+          order: this.ordersService.formatOrder(fullOrder),
+        },
       };
     });
+
+    if (txResult.lateOrderStatus) {
+      await this.prisma.payment.update({
+        where: { id: paymentId },
+        data: {
+          apv,
+          providerReference: tranId,
+          gatewayStatusCode,
+          gatewayStatusText: 'PAID_AFTER_EXPIRY',
+          failureReason: `Approved by ABA PayWay while order was ${txResult.lateOrderStatus} — requires manual reconciliation or refund.`,
+          metadata: {
+            ...txResult.existingMetadata,
+            environment: paywayEnv,
+            requiresManualReconciliation: true,
+          },
+        },
+      });
+      this.logger.error(
+        `CRITICAL: ABA PayWay approved tranId=${tranId} (apv=${apv}) for ${txResult.lateOrderStatus} order=${orderId}. Marked requiresManualReconciliation=true.`,
+      );
+      throw new ConflictException(
+        `Order ${orderId} is ${txResult.lateOrderStatus} and cannot be fulfilled automatically`,
+      );
+    }
+
+    return txResult.payload!;
   }
 
   private loadHydratedOrder(orderId: string) {

@@ -21,8 +21,8 @@ RUN npx prisma generate
 COPY tsconfig*.json nest-cli.json ./
 COPY src ./src
 
-# Build TypeScript application
-RUN npm run build
+# Build TypeScript application and precompiled seed runner
+RUN npm run build && npx tsc prisma/seed.ts --rootDir . --outDir dist-seed --module commonjs --target ES2021 --esModuleInterop --skipLibCheck
 
 # ==============================================================================
 # Stage 2: Production Runtime Stage
@@ -46,6 +46,7 @@ COPY --from=builder /app/prisma ./prisma
 
 # Copy compiled application code
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-seed ./dist-seed
 
 # Copy startup entrypoint script
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

@@ -4,8 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { EventStatus, Prisma, Role } from '@prisma/client';
+import { EventStatus, OrderStatus, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { QueryEventsDto } from './dto/query-events.dto';
@@ -61,7 +62,7 @@ export class EventsService {
       (currentUser?.role === Role.ORGANIZER || isAdmin);
 
     if (query.mine && !currentUser) {
-      throw new ForbiddenException('Authentication required to list your events');
+      throw new UnauthorizedException('Authentication required to list your events');
     }
 
     if (isOrganizerMine && !isAdmin) {
@@ -199,12 +200,87 @@ export class EventsService {
       : existing.endDate;
     this.validateDateRange(nextStart, nextEnd);
 
+    if (
+      updateEventDto.status === EventStatus.DRAFT &&
+      existing.status !== EventStatus.DRAFT
+    ) {
+      const activeOrders = await this.prisma.order.count({
+        where: {
+          status: { in: [OrderStatus.PENDING, OrderStatus.PAID] },
+          items: {
+            some: {
+              ticketType: { eventId: id },
+            },
+          },
+        },
+      });
+      if (activeOrders > 0) {
+        throw new ConflictException(
+          'Cannot revert an event with active reservations or paid orders back to DRAFT',
+        );
+      }
+    }
+
     const { startDate: _s, endDate: _e, ...rest } = updateEventDto;
     const data: Prisma.EventUpdateInput = {
       ...rest,
       startDate: updateEventDto.startDate ? nextStart : undefined,
       endDate: updateEventDto.endDate ? nextEnd : undefined,
     };
+
+    if (
+      updateEventDto.status === EventStatus.CANCELLED &&
+      existing.status !== EventStatus.CANCELLED
+    ) {
+      return this.prisma.$transaction(async (tx) => {
+        const pendingOrders = await tx.order.findMany({
+          where: {
+            status: OrderStatus.PENDING,
+            inventoryReleased: false,
+            items: {
+              some: {
+                ticketType: { eventId: id },
+              },
+            },
+          },
+          include: { items: true },
+        });
+
+        const now = new Date();
+        for (const pendingOrder of pendingOrders) {
+          const claimed = await tx.order.updateMany({
+            where: {
+              id: pendingOrder.id,
+              status: OrderStatus.PENDING,
+              inventoryReleased: false,
+            },
+            data: {
+              status: OrderStatus.CANCELLED,
+              cancelledAt: now,
+              cancellationReason: 'Event cancelled by organizer',
+              inventoryReleased: true,
+            },
+          });
+          if (claimed.count === 1) {
+            for (const item of pendingOrder.items) {
+              await tx.ticketType.update({
+                where: { id: item.ticketTypeId },
+                data: { remainingQuantity: { increment: item.quantity } },
+              });
+            }
+          }
+        }
+
+        return tx.event.update({
+          where: { id },
+          data,
+          include: {
+            organizer: { select: SAFE_ORGANIZER_SELECT },
+            ticketTypes: { orderBy: { price: 'asc' } },
+          },
+        });
+      });
+    }
 
     return this.prisma.event.update({
       where: { id },

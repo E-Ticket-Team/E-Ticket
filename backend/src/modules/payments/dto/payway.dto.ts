@@ -125,6 +125,7 @@ export class PayWayCallbackDto {
   @ApiPropertyOptional({ example: '753786' })
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   apv?: string;
 
   @ApiPropertyOptional({ example: 0 })
@@ -133,5 +134,29 @@ export class PayWayCallbackDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsString()
+  @MaxLength(500)
   return_params?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  merchant_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  hash?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  currency?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  amount?: string | number;
 }

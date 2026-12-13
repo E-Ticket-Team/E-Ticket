@@ -8,32 +8,34 @@ import { ApiError } from '@/services/api';
 import type { UserProfile } from '@/types/api';
 import { SignIn1, type DemoAccountOption } from '@/components/ui/modern-stunning-sign-in';
 
-const DEMO_ROLE_ACCOUNTS: DemoAccountOption[] = [
-  {
-    label: 'Admin (All Roles)',
-    sublabel: 'admin@eticket.com',
-    email: 'admin@eticket.com',
-    password: 'Password123!',
-  },
-  {
-    label: 'Organizer',
-    sublabel: 'organizer@eticket.com',
-    email: 'organizer@eticket.com',
-    password: 'Password123!',
-  },
-  {
-    label: 'Gate Scanner',
-    sublabel: 'scanner@eticket.com',
-    email: 'scanner@eticket.com',
-    password: 'Password123!',
-  },
-  {
-    label: 'Customer',
-    sublabel: 'customer@eticket.com',
-    email: 'customer@eticket.com',
-    password: 'Password123!',
-  },
-];
+const DEMO_ROLE_ACCOUNTS: DemoAccountOption[] = import.meta.env.DEV
+  ? [
+      {
+        label: 'Admin (All Roles)',
+        sublabel: 'admin@eticket.com',
+        email: 'admin@eticket.com',
+        password: 'Password123!',
+      },
+      {
+        label: 'Organizer',
+        sublabel: 'organizer@eticket.com',
+        email: 'organizer@eticket.com',
+        password: 'Password123!',
+      },
+      {
+        label: 'Gate Scanner',
+        sublabel: 'scanner@eticket.com',
+        email: 'scanner@eticket.com',
+        password: 'Password123!',
+      },
+      {
+        label: 'Customer',
+        sublabel: 'customer@eticket.com',
+        email: 'customer@eticket.com',
+        password: 'Password123!',
+      },
+    ]
+  : [];
 
 export function LoginPage() {
   const { login } = useAuth();

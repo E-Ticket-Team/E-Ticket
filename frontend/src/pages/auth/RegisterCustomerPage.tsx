@@ -218,7 +218,7 @@ export function RegisterCustomerPage() {
           loading={googleLoading}
         />
 
-        {configChecked && !googleEnabled && (
+        {import.meta.env.DEV && configChecked && !googleEnabled && (
           <p className="text-[11px] text-[#064E3B] bg-[#E7F5EE] border border-[#D5EDE1] rounded-xl px-3 py-1.5 text-center">
             Set <code className="font-mono font-semibold">GOOGLE_CLIENT_ID</code> in{' '}
             <code className="font-mono font-semibold">.env</code> to enable Google Gmail sign-up.

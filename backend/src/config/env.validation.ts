@@ -18,6 +18,16 @@ enum Environment {
   Provision = 'provision',
 }
 
+enum PayWayEnvMode {
+  Sandbox = 'sandbox',
+  Production = 'production',
+}
+
+const DEFAULT_DEV_JWT_SECRET =
+  'eticket-jwt-secret-key-change-in-production-2026';
+const DEFAULT_DEV_QR_SECRET =
+  'eticket-qr-signing-secret-change-in-production-2026';
+
 class EnvironmentVariables {
   @IsEnum(Environment)
   @IsOptional()
@@ -97,6 +107,26 @@ class EnvironmentVariables {
   @IsBooleanString()
   @IsOptional()
   PAYWAY_ENABLE_PAYMENT_GATE?: string = 'false';
+
+  @IsEnum(PayWayEnvMode)
+  @IsOptional()
+  PAYWAY_ENVIRONMENT?: PayWayEnvMode = PayWayEnvMode.Sandbox;
+
+  @IsString()
+  @IsOptional()
+  WEBHOOK_SECRET?: string;
+
+  @IsBooleanString()
+  @IsOptional()
+  ALLOW_MOCK_PAYMENTS?: string = 'false';
+
+  @IsBooleanString()
+  @IsOptional()
+  ENABLE_SWAGGER?: string = 'false';
+
+  @IsBooleanString()
+  @IsOptional()
+  STRICT_PRODUCTION_SECRETS?: string = 'false';
 }
 
 export function validate(config: Record<string, unknown>) {
@@ -121,6 +151,29 @@ export function validate(config: Record<string, unknown>) {
 
   if (errors.length > 0) {
     throw new Error(`Environment validation failed: ${errors.toString()}`);
+  }
+
+  if (
+    validatedConfig.NODE_ENV === Environment.Production &&
+    validatedConfig.STRICT_PRODUCTION_SECRETS === 'true'
+  ) {
+    const jwtSecret = (validatedConfig.JWT_SECRET || '').trim();
+    const qrSecret = (validatedConfig.QR_SIGNING_SECRET || '').trim();
+    if (!jwtSecret || jwtSecret === DEFAULT_DEV_JWT_SECRET || jwtSecret.length < 24) {
+      throw new Error(
+        'Production security error: set a unique JWT_SECRET (at least 24 chars).',
+      );
+    }
+    if (!qrSecret || qrSecret === DEFAULT_DEV_QR_SECRET || qrSecret.length < 24) {
+      throw new Error(
+        'Production security error: set a unique QR_SIGNING_SECRET (at least 24 chars).',
+      );
+    }
+    if (validatedConfig.COOKIE_SECURE !== 'true') {
+      throw new Error(
+        'Production security error: COOKIE_SECURE must be "true" when STRICT_PRODUCTION_SECRETS=true.',
+      );
+    }
   }
 
   return validatedConfig;

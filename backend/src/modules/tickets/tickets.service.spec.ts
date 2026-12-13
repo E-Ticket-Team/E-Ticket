@@ -5,7 +5,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { EventStatus, Role, TicketStatus } from '@prisma/client';
+import { EventStatus, OrderStatus, Role, TicketStatus } from '@prisma/client';
 import {
   hashCredential,
   signTicketCredential,
@@ -174,5 +174,45 @@ describe('TicketsService', () => {
         { id: 'unassigned-scanner', role: Role.SCANNER },
       ),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('rejects tickets for DRAFT events or unpaid orders', async () => {
+    mockTx.ticket.findUnique.mockResolvedValueOnce({
+      id: ticketId,
+      ticketCode,
+      qrTokenHash: tokenHash,
+      status: TicketStatus.VALID,
+      ticketType: {
+        eventId,
+        event: { id: eventId, organizerId, status: EventStatus.DRAFT },
+      },
+      order: { status: OrderStatus.PAID, user: { id: 'cust-1' } },
+    });
+
+    await expect(
+      service.validateTicket(
+        { ticketCode },
+        { id: organizerId, role: Role.ORGANIZER },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    mockTx.ticket.findUnique.mockResolvedValueOnce({
+      id: ticketId,
+      ticketCode,
+      qrTokenHash: tokenHash,
+      status: TicketStatus.VALID,
+      ticketType: {
+        eventId,
+        event: { id: eventId, organizerId, status: EventStatus.PUBLISHED },
+      },
+      order: { status: OrderStatus.PENDING, user: { id: 'cust-1' } },
+    });
+
+    await expect(
+      service.validateTicket(
+        { ticketCode },
+        { id: organizerId, role: Role.ORGANIZER },
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

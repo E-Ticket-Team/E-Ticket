@@ -1,19 +1,23 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsEmail,
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
+  Matches,
+  MaxLength,
   MinLength,
 } from 'class-validator';
+import { CANONICAL_UUID_REGEX } from '../../../common/constants/uuid.constant';
 
 export class AssignScannerDto {
   @ApiProperty({ example: 'scanner@eticket.com' })
   @IsEmail()
   @IsNotEmpty()
+  @MaxLength(255)
   @Transform(({ value }: { value: string }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
@@ -23,11 +27,19 @@ export class AssignScannerDto {
 export class AssignTeamMemberDto extends AssignScannerDto {
   @ApiPropertyOptional({ example: 'Dara' })
   @IsString()
+  @MaxLength(80)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsOptional()
   firstName?: string;
 
   @ApiPropertyOptional({ example: 'Sok' })
   @IsString()
+  @MaxLength(80)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsOptional()
   lastName?: string;
 
@@ -37,6 +49,7 @@ export class AssignTeamMemberDto extends AssignScannerDto {
   })
   @IsString()
   @MinLength(8)
+  @MaxLength(128)
   @IsOptional()
   password?: string;
 
@@ -46,7 +59,11 @@ export class AssignTeamMemberDto extends AssignScannerDto {
       'Optional event UUIDs created by the organization; defaults to all created events',
   })
   @IsArray()
-  @IsUUID('4', { each: true })
+  @ArrayMaxSize(50)
+  @Matches(CANONICAL_UUID_REGEX, {
+    each: true,
+    message: 'Each eventId must be a valid UUID',
+  })
   @IsOptional()
   eventIds?: string[];
 }

@@ -18,6 +18,10 @@ export class LoggingInterceptor implements NestInterceptor {
     const req = ctx.getRequest<Request>();
     const res = ctx.getResponse<Response>();
     const { method, originalUrl, ip } = req;
+    const sanitizedUrl = originalUrl.replace(
+      /([?&](?:token|guestToken|access_token)=)[^&]+/gi,
+      '$1[REDACTED]',
+    );
     const now = Date.now();
 
     return next.handle().pipe(
@@ -25,7 +29,7 @@ export class LoggingInterceptor implements NestInterceptor {
         const statusCode = res.statusCode;
         const delay = Date.now() - now;
         this.logger.log(
-          `[${method}] ${originalUrl} ${statusCode} - ${delay}ms - ${ip}`,
+          `[${method}] ${sanitizedUrl} ${statusCode} - ${delay}ms - ${ip}`,
         );
       }),
     );

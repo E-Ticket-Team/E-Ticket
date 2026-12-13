@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEmail,
@@ -35,6 +36,7 @@ export class CreateOrderDto {
   @ApiProperty({ type: [OrderItemInputDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => OrderItemInputDto)
   items: OrderItemInputDto[];
@@ -45,6 +47,9 @@ export class CreateOrderDto {
   })
   @IsOptional()
   @IsString()
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @MinLength(2)
   @MaxLength(120)
   guestName?: string;
@@ -55,6 +60,7 @@ export class CreateOrderDto {
   })
   @IsOptional()
   @IsEmail({}, { message: 'Please provide a valid email address for your tickets' })
+  @MaxLength(255)
   @Transform(({ value }: { value: string }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
@@ -66,6 +72,9 @@ export class CreateOrderDto {
   })
   @IsOptional()
   @IsString()
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @MaxLength(40)
   guestPhone?: string;
 }
@@ -73,6 +82,10 @@ export class CreateOrderDto {
 export class CancelOrderDto {
   @ApiPropertyOptional({ example: 'Customer changed plans' })
   @IsString()
+  @MaxLength(500)
+  @Transform(({ value }: { value: string }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsOptional()
   reason?: string;
 }

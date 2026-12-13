@@ -200,6 +200,62 @@ describe('PayWayService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('supports checkout.payway.com.kh when PAYWAY_ENVIRONMENT=production and blocks sandbox URLs', async () => {
+      await buildService({
+        environment: 'production',
+        purchaseUrl:
+          'https://checkout.payway.com.kh/api/payment-gateway/v1/payments/purchase',
+        checkTransactionUrl:
+          'https://checkout.payway.com.kh/api/payment-gateway/v1/payments/check-transaction-2',
+      });
+
+      const prepared = await service.prepareCheckout(
+        { orderId: sampleOrder.id, currency: 'USD' },
+        { id: 'user-customer-1', role: Role.CUSTOMER },
+      );
+      expect(prepared.purchaseUrl).toContain('checkout.payway.com.kh');
+
+      await buildService({
+        environment: 'production',
+        purchaseUrl: DEFAULT_PAYWAY_SANDBOX_PURCHASE_URL,
+      });
+
+      await expect(
+        service.prepareCheckout(
+          { orderId: sampleOrder.id, currency: 'USD' },
+          { id: 'user-customer-1', role: Role.CUSTOMER },
+        ),
+      ).rejects.toThrow(/PAYWAY_ENVIRONMENT=production/i);
+    });
+
+    it('reuses existing pending payment transaction when prepareCheckout is retried with the same idempotencyKey', async () => {
+      mockPrisma.payment.findUnique.mockResolvedValueOnce({
+        id: 'payment-pw-existing',
+        orderId: sampleOrder.id,
+        provider: PaymentProvider.PAYWAY,
+        status: PaymentStatus.PENDING,
+        tranId: 'PW_REUSED_TRAN_1',
+        amount: '50.00',
+        currency: 'USD',
+      });
+
+      const result = await service.prepareCheckout(
+        {
+          orderId: sampleOrder.id,
+          idempotencyKey: 'retry-key-1',
+        },
+        { id: 'user-customer-1', role: Role.CUSTOMER },
+      );
+
+      expect(result.tranId).toBe('PW_REUSED_TRAN_1');
+      expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+      expect(mockPrisma.payment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'payment-pw-existing' },
+        }),
+      );
+    });
   });
 
   describe('prepareCheckout', () => {

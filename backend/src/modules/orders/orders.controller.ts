@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -27,6 +28,7 @@ export class OrdersController {
   @Post()
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({
     summary:
       'Create a ticket order (authenticated user or guest) and atomically reserve inventory',
@@ -37,7 +39,7 @@ export class OrdersController {
     @Body() dto: CreateOrderDto,
     @CurrentUser() user: AuthenticatedActor | null,
   ) {
-    return this.ordersService.createOrder(user?.id ?? null, dto);
+    return this.ordersService.createOrder(user?.id ?? null, dto, user?.role);
   }
 
   @Get()
@@ -71,6 +73,7 @@ export class OrdersController {
   @Public()
   @UseGuards(OptionalJwtAuthGuard)
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({
     summary: 'Cancel a pending order (or refund an unused paid order) and release inventory',
   })

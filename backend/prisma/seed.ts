@@ -16,6 +16,16 @@ import {
 const prisma = new PrismaClient();
 
 async function main() {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.FORCE_SEED !== 'true'
+  ) {
+    console.warn(
+      'Refusing to seed database in production without FORCE_SEED=true.',
+    );
+    return;
+  }
+
   console.log('Seeding database with initial data...');
 
   const defaultPasswordHash = bcrypt.hashSync('Password123!', 10);
@@ -27,8 +37,6 @@ async function main() {
   const admin = await prisma.user.upsert({
     where: { email: 'admin@eticket.com' },
     update: {
-      password: defaultPasswordHash,
-      role: Role.ADMIN,
       isActive: true,
     },
     create: {
@@ -45,7 +53,6 @@ async function main() {
   const organizer = await prisma.user.upsert({
     where: { email: 'organizer@eticket.com' },
     update: {
-      password: defaultPasswordHash,
       organizationName: 'Cambodia Tech Events Ltd.',
       isActive: true,
     },
@@ -65,7 +72,6 @@ async function main() {
   const customer = await prisma.user.upsert({
     where: { email: 'customer@eticket.com' },
     update: {
-      password: defaultPasswordHash,
       isActive: true,
     },
     create: {
@@ -83,8 +89,6 @@ async function main() {
   const scanner = await prisma.user.upsert({
     where: { email: 'scanner@eticket.com' },
     update: {
-      password: defaultPasswordHash,
-      role: Role.SCANNER,
       isActive: true,
     },
     create: {

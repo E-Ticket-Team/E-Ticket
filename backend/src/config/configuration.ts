@@ -17,12 +17,16 @@ export interface GoogleConfig {
   clientId: string;
 }
 
+export type PayWayEnvironment = 'sandbox' | 'production';
+
 export interface PayWayConfig {
+  environment?: PayWayEnvironment;
   merchantId: string;
   apiKey: string;
   purchaseUrl: string;
   checkTransactionUrl: string;
   callbackUrl: string;
+  webhookSecret?: string;
   enabledCurrencies: string[];
   enablePaymentGate: boolean;
 }
@@ -33,6 +37,9 @@ export interface AppConfig {
   apiPrefix: string;
   corsOrigin: string;
   frontendUrl: string;
+  allowMockPayments: boolean;
+  enableSwagger: boolean;
+  strictProductionSecrets: boolean;
   database: DatabaseConfig;
   jwt: JwtConfig;
   orders: OrderConfig;
@@ -63,6 +70,9 @@ export default (): AppConfig => {
     frontendUrl: (process.env.FRONTEND_URL || 'http://localhost:3000')
       .trim()
       .replace(/\/+$/, ''),
+    allowMockPayments: process.env.ALLOW_MOCK_PAYMENTS === 'true',
+    enableSwagger: process.env.ENABLE_SWAGGER === 'true',
+    strictProductionSecrets: process.env.STRICT_PRODUCTION_SECRETS === 'true',
     database: {
       url:
         process.env.DATABASE_URL ||
@@ -82,6 +92,11 @@ export default (): AppConfig => {
       clientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
     },
     payway: {
+      environment:
+        (process.env.PAYWAY_ENVIRONMENT || 'sandbox').trim().toLowerCase() ===
+        'production'
+          ? 'production'
+          : 'sandbox',
       merchantId: (process.env.PAYWAY_MERCHANT_ID || '').trim(),
       apiKey: (process.env.PAYWAY_API_KEY || '').trim(),
       purchaseUrl: (
@@ -92,6 +107,7 @@ export default (): AppConfig => {
         DEFAULT_PAYWAY_SANDBOX_CHECK_URL
       ).trim(),
       callbackUrl: (process.env.PAYWAY_CALLBACK_URL || '').trim(),
+      webhookSecret: (process.env.WEBHOOK_SECRET || '').trim(),
       enabledCurrencies:
         enabledCurrencies.length > 0 ? enabledCurrencies : ['USD'],
       enablePaymentGate: process.env.PAYWAY_ENABLE_PAYMENT_GATE === 'true',

@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -12,7 +13,10 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Trust immediate reverse-proxy (Nginx) so ThrottlerGuard evaluates real client IP addresses
+  app.set('trust proxy', 1);
 
   const configService = app.get(ConfigService);
   const nodeEnv = configService.get<string>('nodeEnv', 'development');
@@ -23,6 +27,19 @@ async function bootstrap() {
     'http://localhost:3000',
   );
   const apiPrefix = configService.get<string>('apiPrefix', 'api/v1');
+  const enableSwagger = configService.get<boolean>('enableSwagger', false);
+  const jwtSecret = configService.get<string>('jwt.secret', '');
+  const qrSecret = configService.get<string>('jwt.qrSigningSecret', '');
+
+  if (
+    nodeEnv === 'production' &&
+    (jwtSecret.includes('change-in-production') ||
+      qrSecret.includes('change-in-production'))
+  ) {
+    logger.warn(
+      'Default development JWT/QR signing secret detected in production. Rotate JWT_SECRET & QR_SIGNING_SECRET and set STRICT_PRODUCTION_SECRETS=true before live public launch.',
+    );
+  }
 
   app.use(
     helmet({
@@ -122,13 +139,17 @@ async function bootstrap() {
     )
     .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
+  if (nodeEnv !== 'production' || enableSwagger) {
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   await app.listen(port);
   logger.log(`Server running at http://localhost:${port}`);
   logger.log(`Health check at http://localhost:${port}/health`);
-  logger.log(`Swagger documentation at http://localhost:${port}/api/docs`);
+  if (nodeEnv !== 'production' || enableSwagger) {
+    logger.log(`Swagger documentation at http://localhost:${port}/api/docs`);
+  }
 }
 
 bootstrap();

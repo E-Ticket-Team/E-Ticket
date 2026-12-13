@@ -690,10 +690,19 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
     expect(payload.formFields.amount).toBe(expectedTotal);
     expect(payload.formFields.shipping).toBe('0.00');
     expect(payload.formFields.payment_option).toBe('');
-    expect(payload.formFields.payment_gate).toBeUndefined();
-    expect(JSON.stringify(prepRes.body)).not.toContain(
-      process.env.PAYWAY_API_KEY,
-    );
+    const enablePaymentGate =
+      app.get(ConfigService).get<boolean>('payway.enablePaymentGate') === true;
+    if (enablePaymentGate) {
+      expect(payload.formFields.payment_gate).toBe('0');
+    } else {
+      expect(payload.formFields.payment_gate).toBeUndefined();
+    }
+    const configuredApiKey =
+      app.get(ConfigService).get<string>('payway.apiKey') ||
+      process.env.PAYWAY_API_KEY;
+    if (configuredApiKey) {
+      expect(JSON.stringify(prepRes.body)).not.toContain(configuredApiKey);
+    }
 
     // Verify exact 24-field Purchase HMAC-SHA512 digest
     const ff = payload.formFields;
@@ -855,10 +864,61 @@ describe('Universal E-Ticketing Platform (e2e)', () => {
 
     const replayCallbackRes = await request(app.getHttpServer())
       .post('/api/v1/payments/payway/callback')
-      .send({ tran_id: tranId, status: '0' })
+      .send({
+        tran_id: tranId,
+        status: '0',
+        merchant_id: 'ec_test',
+        hash: 'ignored-because-check-transaction-is-authoritative',
+        currency: 'USD',
+        amount: totalAmountNum,
+      })
       .expect(200);
 
     expect(replayCallbackRes.body.data.idempotentReplay).toBe(true);
     expect(mockPayWayHttpClient.checkTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('enforces Phase 1 production hardening checks: scanner purchase block, DTO query validation, non-v4 UUID team assignment, and unauthenticated mine query', async () => {
+    // Unauthenticated ?mine=true returns 401 instead of 403
+    await request(app.getHttpServer())
+      .get('/api/v1/events?mine=true')
+      .expect(401);
+
+    // Scanner cannot place ticket orders
+    await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${scannerToken}`)
+      .send({ items: [{ ticketTypeId: regularTierId, quantity: 1 }] })
+      .expect(403);
+
+    // Admin query DTO validation rejects malformed page parameter
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/orders?page=not-a-number')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(400);
+
+    // Organizer team assignment accepts canonical non-v4 event UUIDs
+    const seededStyleEvent = await prisma.event.create({
+      data: {
+        id: `b0000000-0000-0000-0000-${uniqueSuffix.slice(-12).padStart(12, '0')}`,
+        title: 'Deterministic Event For Team Test',
+        venue: 'Koh Pich',
+        startDate: new Date(Date.now() + 86400000),
+        endDate: new Date(Date.now() + 90000000),
+        status: 'PUBLISHED',
+        organizerId: (await prisma.user.findUniqueOrThrow({ where: { email: organizerEmail } })).id,
+      },
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/organizer/team')
+      .set('Authorization', `Bearer ${organizerToken}`)
+      .send({
+        email: scannerEmail,
+        eventIds: [seededStyleEvent.id],
+      })
+      .expect(201);
+
+    await prisma.event.delete({ where: { id: seededStyleEvent.id } });
   });
 });

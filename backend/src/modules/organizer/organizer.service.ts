@@ -389,20 +389,56 @@ export class OrganizerService {
     return checkIns.map(({ qrTokenHash: _hidden, ...rest }) => rest);
   }
 
-  async getOrganizerOrders(currentUser: AuthenticatedActor) {
+  async getOrganizerOrders(
+    currentUser: AuthenticatedActor,
+    query: {
+      page?: number;
+      limit?: number;
+      status?: OrderStatus;
+      search?: string;
+    } = {},
+  ) {
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(Math.max(1, query.limit ?? 100), 200);
+    const skip = (page - 1) * limit;
+
     const eventFilter: Prisma.EventWhereInput =
       currentUser.role === Role.ADMIN ? {} : { organizerId: currentUser.id };
 
-    const orders = await this.prisma.order.findMany({
-      where: {
-        items: {
-          some: {
-            ticketType: {
-              event: eventFilter,
-            },
+    const where: Prisma.OrderWhereInput = {
+      items: {
+        some: {
+          ticketType: {
+            event: eventFilter,
           },
         },
       },
+    };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.search?.trim()) {
+      const q = query.search.trim();
+      where.OR = [
+        { paymentReference: { contains: q, mode: 'insensitive' } },
+        { guestEmail: { contains: q, mode: 'insensitive' } },
+        { guestName: { contains: q, mode: 'insensitive' } },
+        {
+          user: {
+            OR: [
+              { email: { contains: q, mode: 'insensitive' } },
+              { firstName: { contains: q, mode: 'insensitive' } },
+              { lastName: { contains: q, mode: 'insensitive' } },
+            ],
+          },
+        },
+      ];
+    }
+
+    const orders = await this.prisma.order.findMany({
+      where,
       include: {
         user: { select: SAFE_ATTENDEE_SELECT },
         items: {
@@ -445,7 +481,8 @@ export class OrganizerService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      skip,
+      take: limit,
     });
 
     return orders.map(({ guestTokenHash: _hiddenGuestToken, ...rest }) => rest);

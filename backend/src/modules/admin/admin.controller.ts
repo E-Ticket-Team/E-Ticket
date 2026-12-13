@@ -2,21 +2,26 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { OrderStatus, Role, TicketStatus } from '@prisma/client';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import {
   AdminCreateUserDto,
+  AdminQueryOrdersDto,
+  AdminQueryTicketsDto,
   AdminQueryUsersDto,
+  AdminRefundOrderDto,
   AdminUpdateUserDto,
 } from './dto/admin-user.dto';
 import { AdminService } from './admin.service';
@@ -59,41 +64,26 @@ export class AdminController {
 
   @Get('orders')
   @ApiOperation({ summary: 'Monitor orders across the platform (Admin only)' })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
-  @ApiQuery({ name: 'status', required: false, enum: OrderStatus })
-  @ApiQuery({ name: 'search', required: false })
-  listOrders(
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status?: OrderStatus,
-    @Query('search') search?: string,
+  listOrders(@Query() query: AdminQueryOrdersDto) {
+    return this.adminService.listOrders(query);
+  }
+
+  @Post('orders/:id/refund')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refund a paid order or cancel a pending order as administrator (Admin only)',
+  })
+  refundOrder(
+    @Param('id') id: string,
+    @Body() dto: AdminRefundOrderDto,
+    @CurrentUser('id') actingAdminId: string,
   ) {
-    return this.adminService.listOrders({
-      page: page ? Number(page) : 1,
-      limit: limit ? Number(limit) : 20,
-      status,
-      search,
-    });
+    return this.adminService.refundOrder(id, dto, actingAdminId);
   }
 
   @Get('tickets')
   @ApiOperation({ summary: 'Monitor issued tickets across the platform (Admin only)' })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
-  @ApiQuery({ name: 'status', required: false, enum: TicketStatus })
-  @ApiQuery({ name: 'search', required: false })
-  listTickets(
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status?: TicketStatus,
-    @Query('search') search?: string,
-  ) {
-    return this.adminService.listTickets({
-      page: page ? Number(page) : 1,
-      limit: limit ? Number(limit) : 20,
-      status,
-      search,
-    });
+  listTickets(@Query() query: AdminQueryTicketsDto) {
+    return this.adminService.listTickets(query);
   }
 }
