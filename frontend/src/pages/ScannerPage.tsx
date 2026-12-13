@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { animatePanelEnter } from '../animations/transitions';
+import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../hooks/useAuth';
 import { ApiError } from '../services/api';
 import { ticketsService } from '../services/tickets.service';
@@ -35,6 +36,7 @@ interface ScanHistoryEntry {
 
 export function ScannerPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [searchParams] = useSearchParams();
   const initialCode = searchParams.get('code') ?? '';
   const initialEventId = searchParams.get('eventId') ?? '';
@@ -130,10 +132,17 @@ export function ScannerPage() {
       setResultState({
         kind: isConflict ? 'conflict' : 'error',
         title: isConflict
-          ? 'ALREADY USED — DUPLICATE ENTRY BLOCKED'
+          ? 'This Ticket Already Used'
           : 'REJECTED — INVALID OR CANCELLED TICKET',
         message,
       });
+      if (isConflict) {
+        showToast(message, {
+          variant: 'warning',
+          title: 'This Ticket Already Used',
+          durationMs: 6000,
+        });
+      }
       setHistory((prev) => [
         {
           id: `${Date.now()}-${Math.random()}`,
@@ -232,7 +241,7 @@ export function ScannerPage() {
                       : 'alert-error'
                 }`}
                 style={{ padding: '20px 22px', borderWidth: 2 }}
-                role="status"
+                role={resultState.kind === 'success' ? 'status' : 'alert'}
               >
                 {resultState.kind === 'success' ? (
                   <CheckCircle2 size={26} style={{ flexShrink: 0, marginTop: 2 }} />

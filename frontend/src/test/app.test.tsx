@@ -24,6 +24,7 @@ import { LoginPage } from '../pages/auth/LoginPage';
 import { RegisterCustomerPage } from '../pages/auth/RegisterCustomerPage';
 import { RegisterOrganizationPage } from '../pages/auth/RegisterOrganizationPage';
 import { SignIn1 } from '@/components/ui/modern-stunning-sign-in';
+import { ApiError } from '../services/api';
 import { adminService } from '../services/admin.service';
 import { authService } from '../services/auth.service';
 import { eventsService } from '../services/events.service';
@@ -1052,6 +1053,52 @@ describe('Frontend Components & Role-Based UI', () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText('support@eticket.com.kh')).not.toBeInTheDocument();
+  });
+
+  it('alerts "This Ticket Already Used" when scanning a previously checked-in ticket', async () => {
+    vi.spyOn(ticketsService, 'getScannerEvents').mockResolvedValue([
+      {
+        id: 'ev-owned-1',
+        title: 'Cambodia Tech Expo 2026',
+        venue: 'Diamond Island',
+        location: 'Phnom Penh',
+        startDate: '2026-12-15T09:00:00Z',
+        endDate: '2026-12-17T22:00:00Z',
+        status: 'PUBLISHED',
+      },
+    ]);
+    vi.spyOn(ticketsService, 'validate').mockRejectedValue(
+      new ApiError(
+        409,
+        'Conflict',
+        'This Ticket Already Used — Ticket "TKT-USED-1" was checked in on 2026-12-13T02:00:00.000Z',
+      ),
+    );
+
+    render(
+      <ToastProvider>
+        <AuthContext.Provider value={makeAuthValue({ user: sampleOrganizer, isAuthenticated: true })}>
+          <MemoryRouter initialEntries={['/organizer/scanner']}>
+            <ScannerPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/manual ticket code/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/manual ticket code/i), {
+      target: { value: 'TKT-USED-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /validate & check in/i }));
+
+    await waitFor(() => {
+      const alertBanner = screen.getByRole('alert');
+      expect(alertBanner).toHaveTextContent('This Ticket Already Used');
+    });
+    expect(screen.getAllByText('This Ticket Already Used').length).toBeGreaterThanOrEqual(2);
   });
 
   it('renders OrganizerTeamPage with role capabilities and assigns staff to created events', async () => {

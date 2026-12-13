@@ -391,8 +391,11 @@ export class TicketsService {
       }
 
       if (ticket.status === TicketStatus.USED) {
+        const usedAtNote = ticket.usedAt
+          ? ` on ${ticket.usedAt.toISOString()}`
+          : '';
         throw new ConflictException(
-          `Ticket "${ticket.ticketCode}" has already been used on ${ticket.usedAt?.toISOString()}`,
+          `This Ticket Already Used — Ticket "${ticket.ticketCode}" was checked in${usedAtNote}`,
         );
       }
 
@@ -417,7 +420,7 @@ export class TicketsService {
 
       if (updatedCount.count !== 1) {
         throw new ConflictException(
-          `Ticket "${ticket.ticketCode}" has already been used or invalidated`,
+          `This Ticket Already Used — Ticket "${ticket.ticketCode}" has already been used or invalidated`,
         );
       }
 
